@@ -1,5 +1,6 @@
 import { VOICE_RULES } from './voice.js';
 import { MEMORY_RULES } from '../utils/coachMemory.js';
+import { NEXT_RULES } from '../utils/followUps.js';
 
 /**
  * Coach prompt for the HeadCoachAgent.
@@ -36,7 +37,9 @@ Guidelines:
 
 ${VOICE_RULES}
 
-${MEMORY_RULES}`;
+${MEMORY_RULES}
+
+${NEXT_RULES}`;
 
 /**
  * The brief for someone who isn't signed in: only the name their page gave, so the coach

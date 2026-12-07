@@ -11,6 +11,7 @@
 import { get_coach_context } from '../tools/get_coach_context.js';
 import { COACH_SYSTEM_PROMPT, buildGuestSummary } from '../prompts/coachPrompt.js';
 import { groundedNote, rememberNote, takeRememberedNote } from '../utils/coachMemory.js';
+import { takeNextQuestions } from '../utils/followUps.js';
 import { generateChatCompletion } from '../config/aiProvider.js';
 import { getDefaultWorkoutPlan, generateFallbackResponse } from '../../utils/aiUtils.js';
 
@@ -121,8 +122,11 @@ export async function runHeadCoachAgent({ message, context = {}, history = [] })
     }
 
     let remembered = null;
+    let next = [];
     if (!isPlanRequest) {
-      const taken = takeRememberedNote(content);
+      const asked = takeNextQuestions(content);
+      next = asked.next;
+      const taken = takeRememberedNote(asked.content);
       content = clampUnsafeCalorieContent(taken.content);
       const note = groundedNote(taken.note, { message, userName });
       if (note && context.userId) {
@@ -133,7 +137,7 @@ export async function runHeadCoachAgent({ message, context = {}, history = [] })
       }
     }
 
-    return { content, source: usedProvider, ...(remembered && { remembered }) };
+    return { content, source: usedProvider, ...(remembered && { remembered }), ...(next.length && { next }) };
   } catch (err) {
     console.error('HeadCoachAgent provider error:', err);
     const fallback = generateFallbackResponse(message, context);

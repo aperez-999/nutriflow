@@ -28,6 +28,8 @@ router.put(
         check('waterCups', 'Water must be between 0 and 20 cups').optional().isInt({ min: 0, max: 20 }),
         check('hrvChange', 'HRV change must be a percentage').optional().isFloat({ min: -100, max: 300 }),
         check('restingHrChange', 'Resting heart rate change must be in beats per minute').optional().isFloat({ min: -60, max: 60 }),
+        check('soreAreas', 'Sore areas must be a list').optional().isArray({ max: 6 }),
+        check('minutesAvailable', 'Time to train must be 0 to 240 minutes').optional().isInt({ min: 0, max: 240 }),
     ],
     validateRequest,
     upsertCheckIn

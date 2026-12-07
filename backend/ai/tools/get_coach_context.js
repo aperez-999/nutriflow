@@ -59,6 +59,16 @@ const sum = (items, field) => items.reduce((total, item) => total + (Number(item
 const grams = (value) => `${Math.round(value)} g`;
 const kcal = (value) => `${Math.round(value).toLocaleString('en-US')} kcal`;
 
+/** Where they said they're sore and the time they have today, when the check-in asked. */
+function planLine(checkIn) {
+  const parts = [];
+  if (Array.isArray(checkIn.soreAreas)) parts.push(checkIn.soreAreas.length ? `sore: ${checkIn.soreAreas.join(', ')}` : 'nothing sore');
+  if (typeof checkIn.minutesAvailable === 'number') {
+    parts.push(checkIn.minutesAvailable === 0 ? 'taking a rest day' : `${checkIn.minutesAvailable} min to train`);
+  }
+  return parts.length ? `; ${parts.join('; ')}` : '';
+}
+
 function heartLine(checkIn) {
   const parts = [];
   if (Number.isFinite(checkIn.hrvChange)) {
@@ -105,7 +115,7 @@ export function describeCoachContext({ user, diets = [], workouts = [], checkIns
   lines.push('', `Today (${weekday}, their time):`);
   lines.push(`- Verdict: ${LEVEL_LABEL[readiness.level]}, readiness ${readiness.score}/100.`);
   lines.push(todayCheckIn
-    ? `- Check-in: slept ${todayCheckIn.sleepHours} h, energy ${todayCheckIn.energy}/5, soreness ${todayCheckIn.soreness}/5${heartLine(todayCheckIn)}.`
+    ? `- Check-in: slept ${todayCheckIn.sleepHours} h, energy ${todayCheckIn.energy}/5, soreness ${todayCheckIn.soreness}/5${heartLine(todayCheckIn)}${planLine(todayCheckIn)}.`
     : '- No check-in yet today.');
   const carbNote = targets.carbChange
     ? ` (${Math.abs(targets.carbChange)} g ${targets.carbChange > 0 ? 'more' : 'fewer'} carbs because of the verdict)`

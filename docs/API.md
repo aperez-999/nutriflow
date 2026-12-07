@@ -31,6 +31,7 @@ session is over (expired, or ended by a password change); sign in again.
 | `PUT /auth/me/body` | `heightCm`, `weightKg`, `birthYear`, `sex`, `goalKg`. Fields left out keep their values; `null` clears |
 | `PUT /auth/me/about` | `goal`, `diet`, `injuries`, `note`: what the coach should know |
 | `PUT /auth/me/meals` | `{ meals: [...] }`: the day's meal names, 1 to 6 |
+| `PUT /auth/me/saved-meals` | `{ savedMeals: [{ id?, name, items: [{ name, calories, protein, carbs, fats }] }] }`: the whole list of saved meals (up to 30, each 1 to 15 foods); returns the account |
 | `GET` · `PUT` · `DELETE /auth/me/avatar` | The profile photo: JPEG or PNG, up to 200 KB, sent as base64 `{ image }` |
 | `GET /auth/me/invites` | Your invite code and how many friends joined with it |
 | `GET /auth/me/notes`, `DELETE /auth/me/notes/:id` | What the coach remembers about you |
@@ -43,7 +44,7 @@ session is over (expired, or ended by a password change); sign in again.
 | --- | --- |
 | `GET` · `POST /diets`, `PUT` · `DELETE /diets/:id` | Meals: `foodName`, `mealType`, `calories`, `protein`, `carbs`, `fats`, and optionally `fiber`, `sugar` (g) and `sodium` (mg) |
 | `GET` · `POST /workouts`, `PUT` · `DELETE /workouts/:id` | Workouts |
-| `GET /checkins?limit=30`, `PUT /checkins/:dayKey` | Morning check-ins, one per `YYYY-MM-DD` |
+| `GET /checkins?limit=30`, `PUT /checkins/:dayKey` | Morning check-ins, one per `YYYY-MM-DD`: sleep, energy and soreness (1 to 5), water, and optionally `soreAreas` (legs, back, chest, shoulders, arms, core) and `minutesAvailable` (0 is a rest day) |
 | `GET /weights`, `PUT` · `DELETE /weights/:dayKey` | Weigh-ins, one per day |
 | `GET /weights/energy?timeZone=...` | The weekly check-in: what you burn, worked out from four weeks of weigh-ins and full days of food, and a calorie target for your goal. Says what it still needs while it's learning |
 

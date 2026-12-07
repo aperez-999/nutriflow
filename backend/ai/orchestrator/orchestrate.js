@@ -145,10 +145,10 @@ async function runAgent(intent, { message, context, history }) {
  */
 export async function orchestrateAI({ message, context = {}, history = [] }) {
   const intent = detectIntent(message);
-  const { content, source, remembered } = await runAgent(intent, { message, context, history });
+  const { content, source, remembered, next } = await runAgent(intent, { message, context, history });
   return {
     content: humanize(content),
-    suggestions: followUpsFor({ message, intent }),
+    suggestions: followUpsFor({ message, intent, history, next }),
     source,
     // What the coach saved from this message, so the chat can say so.
     ...(remembered && { remembered }),

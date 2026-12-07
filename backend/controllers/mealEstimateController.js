@@ -13,7 +13,8 @@ Reply with JSON only, no other text:
 {"title": "<what they'd call the meal, under 40 characters>", "items": [{"name": "<short food name>", "grams": <number>, "calories": <number>, "protein": <number>, "carbs": <number>, "fats": <number>, "fiber": <number>, "sugar": <number>, "sodium": <milligrams>}]}
 - One item per food. Use the amounts they give (convert cups, pieces or ounces to grams); otherwise a typical single portion.
 - Numbers are for that amount, not per 100 g. Drinks: grams equal millilitres.
-- Use common restaurant or USDA values. Don't round everything to tens.
+- Use USDA values, and a chain's published numbers for its items (a Big Mac is McDonald's own figure). Don't round everything to tens.
+- Read every word that changes the numbers: plant milks (oat, almond, soy) are not dairy milk, "light" or "diet" versions are not the regular one, and fried is not grilled.
 - If it isn't food, reply {"title": "", "items": []}.`;
 
 const number = (value, max) => {
@@ -73,7 +74,7 @@ export const estimateMeal = async (req, res) => {
     const { content } = await generateChatCompletion([
       { role: 'system', content: ESTIMATE_PROMPT },
       { role: 'user', content: description },
-    ], { temperature: 0.2, light: true });
+    ], { temperature: 0, light: true });
     const estimate = parseMealEstimate(content);
     if (!estimate) {
       return res.status(422).json({ message: "That didn't read as a meal. Try naming the foods, like \"chicken, rice and broccoli\"." });
@@ -91,7 +92,8 @@ Reply with JSON only, no other text:
 - One item per food you can see. Judge each portion from the plate, bowl, hand or packaging around it.
 - If a note says what's in it or how much, trust the note over the photo.
 - Numbers are for that amount, not per 100 g. Drinks: grams equal millilitres.
-- Use common restaurant or USDA values. Don't round everything to tens.
+- Use USDA values, and a chain's published numbers for its items (a Big Mac is McDonald's own figure). Don't round everything to tens.
+- Read every word that changes the numbers: plant milks (oat, almond, soy) are not dairy milk, "light" or "diet" versions are not the regular one, and fried is not grilled.
 - If there is no food in the photo, reply {"title": "", "items": []}.`;
 
 /** A shrunk JPEG is well under this; anything larger isn't a photo this endpoint expects. */
@@ -120,6 +122,7 @@ export const estimateMealPhoto = async (req, res) => {
       system: PHOTO_PROMPT,
       text: note ? `Estimate this meal. Note from me: ${note}` : 'Estimate this meal.',
       jpegBase64: photo,
+      temperature: 0,
     });
     const estimate = parseMealEstimate(content);
     if (!estimate) {

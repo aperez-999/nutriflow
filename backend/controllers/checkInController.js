@@ -1,5 +1,5 @@
 import asyncHandler from 'express-async-handler';
-import CheckIn from '../models/CheckIn.js';
+import CheckIn, { SORE_AREAS } from '../models/CheckIn.js';
 
 const MAX_DAYS = 120;
 
@@ -31,6 +31,12 @@ export const upsertCheckIn = asyncHandler(async (req, res) => {
     for (const field of ['hrvChange', 'restingHrChange']) {
         if (req.body[field] !== undefined) update[field] = Number(req.body[field]);
     }
+    // Where it's sore and the time to train: only from a client that asks, so a check-in
+    // without them keeps what was said earlier in the day.
+    if (Array.isArray(req.body.soreAreas)) {
+        update.soreAreas = [...new Set(req.body.soreAreas.filter((area) => SORE_AREAS.includes(area)))];
+    }
+    if (req.body.minutesAvailable !== undefined) update.minutesAvailable = Number(req.body.minutesAvailable);
     const checkIn = await CheckIn.findOneAndUpdate(
         { user: req.user._id, dayKey: req.params.dayKey },
         update,
