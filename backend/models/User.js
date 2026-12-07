@@ -4,6 +4,26 @@ import mongoose from 'mongoose';
 export const ABOUT_GOALS = ['Lose fat', 'Build muscle', 'Get stronger', 'Train for an event', 'Feel better'];
 export const ABOUT_DIETS = ['Vegetarian', 'Vegan', 'Pescatarian', 'Halal', 'Kosher', 'Gluten-free', 'Dairy-free', 'No nuts'];
 
+// Saved meals: a few foods logged together under one name ("My usual breakfast").
+export const SAVED_MEALS_MAX = 30;
+export const SAVED_MEAL_ITEMS_MAX = 15;
+
+const savedFoodSchema = new mongoose.Schema({
+  name: { type: String, required: true, trim: true, maxlength: 60 },
+  calories: { type: Number, required: true, min: 0 },
+  protein: { type: Number, default: 0, min: 0 },
+  carbs: { type: Number, default: 0, min: 0 },
+  fats: { type: Number, default: 0, min: 0 },
+  fiber: { type: Number, min: 0 },
+  sugar: { type: Number, min: 0 },
+  sodium: { type: Number, min: 0 },
+}, { _id: false });
+
+const savedMealSchema = new mongoose.Schema({
+  name: { type: String, required: true, trim: true, maxlength: 40 },
+  items: { type: [savedFoodSchema], default: [] },
+});
+
 const userSchema = new mongoose.Schema({
   username: { type: String, required: true, unique: true },
   email: { type: String, required: true, unique: true },
@@ -50,6 +70,7 @@ const userSchema = new mongoose.Schema({
   referredBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   // The meals of a day, in order; the four usual ones unless the user renamed or added some.
   meals: { type: [{ type: String, trim: true, maxlength: 30 }], default: undefined },
+  savedMeals: { type: [savedMealSchema], default: undefined },
   about: {
     goal: { type: String, enum: ABOUT_GOALS },
     diet: { type: [{ type: String, enum: ABOUT_DIETS }], default: undefined },

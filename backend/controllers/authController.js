@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import mongoose from 'mongoose';
-import User from '../models/User.js';
+import User, { SAVED_MEALS_MAX, SAVED_MEAL_ITEMS_MAX } from '../models/User.js';
 import Diet from '../models/Diet.js';
 import Workout from '../models/Workout.js';
 import CheckIn from '../models/CheckIn.js';
@@ -50,6 +50,14 @@ function buildUserPayload(user) {
     // Clients fetch the photo itself from /api/auth/me/avatar, and refetch when this changes.
     avatarUpdatedAt: user.avatar?.updatedAt ? user.avatar.updatedAt.toISOString() : null,
     meals: user.meals?.length ? user.meals : DEFAULT_MEALS,
+    savedMeals: (user.savedMeals ?? []).map((meal) => ({
+      id: meal._id.toString(),
+      name: meal.name,
+      items: meal.items.map(({ name, calories, protein, carbs, fats, fiber, sugar, sodium }) => ({
+        name, calories, protein, carbs, fats,
+        ...(fiber != null && { fiber }), ...(sugar != null && { sugar }), ...(sodium != null && { sodium }),
+      })),
+    })),
     about: {
       goal: user.about?.goal ?? null,
       diet: user.about?.diet ?? [],
@@ -683,6 +691,68 @@ export const updateMeals = async (req, res) => {
     return res.json({ user: buildUserPayload(user) });
   } catch (error) {
     console.error('Update meals error:', error);
+    return res.status(500).json({ message: 'Unable to save your meals right now' });
+  }
+};
+
+const savedNumber = (value, max) => {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed >= 0 && parsed <= max ? Math.round(parsed * 10) / 10 : null;
+};
+
+/**
+ * The saved meals in a request body, checked: names present and short, numbers sensible, and
+ * no more than the limits. Returns { savedMeals } or { error }. A meal with an id keeps it.
+ */
+export function readSavedMeals(body) {
+  const list = Array.isArray(body?.savedMeals) ? body.savedMeals : null;
+  if (!list) return { error: 'Send your saved meals as a list.' };
+  if (list.length > SAVED_MEALS_MAX) return { error: `Keep it to ${SAVED_MEALS_MAX} saved meals.` };
+  const savedMeals = [];
+  for (const meal of list) {
+    const name = String(meal?.name ?? '').trim().replace(/\s+/g, ' ');
+    if (!name || name.length > 40) return { error: 'Give each saved meal a name of up to 40 characters.' };
+    const rawItems = Array.isArray(meal?.items) ? meal.items : [];
+    if (rawItems.length < 1 || rawItems.length > SAVED_MEAL_ITEMS_MAX) {
+      return { error: `A saved meal has 1 to ${SAVED_MEAL_ITEMS_MAX} foods.` };
+    }
+    const items = [];
+    for (const item of rawItems) {
+      const food = String(item?.name ?? '').trim().slice(0, 60);
+      const calories = savedNumber(item?.calories, 5000);
+      const protein = savedNumber(item?.protein ?? 0, 500);
+      const carbs = savedNumber(item?.carbs ?? 0, 1000);
+      const fats = savedNumber(item?.fats ?? 0, 500);
+      if (!food || calories === null || protein === null || carbs === null || fats === null) {
+        return { error: 'Each food needs a name and its calories.' };
+      }
+      const extras = {};
+      for (const [key, max] of [['fiber', 200], ['sugar', 500], ['sodium', 50000]]) {
+        const value = item?.[key] == null ? null : savedNumber(item[key], max);
+        if (value !== null) extras[key] = value;
+      }
+      items.push({ name: food, calories, protein, carbs, fats, ...extras });
+    }
+    const id = typeof meal?.id === 'string' && mongoose.isValidObjectId(meal.id) ? meal.id : undefined;
+    savedMeals.push({ ...(id && { _id: id }), name, items });
+  }
+  return { savedMeals };
+}
+
+/** PUT /api/auth/me/saved-meals { savedMeals: [{ id?, name, items: [...] }] }: the whole list. */
+export const updateSavedMeals = async (req, res) => {
+  const { savedMeals, error } = readSavedMeals(req.body);
+  if (error) return res.status(400).json({ message: error });
+  try {
+    const user = await User.findById(req.user._id);
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+    user.savedMeals = savedMeals;
+    await user.save();
+    return res.json({ user: buildUserPayload(user) });
+  } catch (err) {
+    console.error('Update saved meals error:', err);
     return res.status(500).json({ message: 'Unable to save your meals right now' });
   }
 };

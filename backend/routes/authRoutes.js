@@ -13,6 +13,7 @@ import {
   deleteAccount,
   updateAbout,
   updateMeals,
+  updateSavedMeals,
   updateBody,
   updateAvatar,
   getAvatar,
@@ -118,6 +119,7 @@ router.put('/me/avatar', protect, photoLimiter, updateAvatar);
 router.delete('/me/avatar', protect, deleteAvatar);
 router.get('/me/invites', protect, getInvites);
 router.put('/me/meals', protect, updateMeals);
+router.put('/me/saved-meals', protect, updateSavedMeals);
 router.get('/me/notes', protect, getCoachNotes);
 router.delete('/me/notes/:id', protect, deleteCoachNote);
 router.get('/me/export', protect, exportAccount);
