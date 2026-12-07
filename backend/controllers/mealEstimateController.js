@@ -1,7 +1,7 @@
-import { generateChatCompletion } from '../ai/config/aiProvider.js';
+import { generateChatCompletion, generateVisionCompletion } from '../ai/config/aiProvider.js';
 
 /**
- * "Describe a meal": a sentence like "chipotle bowl, chicken, rice, beans, guac" becomes an
+ * "Describe a meal" and "photo of a meal": a sentence like "chipotle bowl, chicken, rice, beans, guac" becomes an
  * estimate per item that the user checks and adjusts before logging. It is always shown as
  * an estimate; the clients never log it without the user seeing it.
  */
@@ -82,5 +82,52 @@ export const estimateMeal = async (req, res) => {
   } catch (error) {
     console.error('Meal estimate error:', error);
     return res.status(503).json({ message: 'Estimates are unavailable right now. Search the foods or type the numbers instead.' });
+  }
+};
+
+const PHOTO_PROMPT = `You estimate the nutrition of the meal in a photo, for a food log.
+Reply with JSON only, no other text:
+{"title": "<what they'd call the meal, under 40 characters>", "items": [{"name": "<short food name>", "grams": <number>, "calories": <number>, "protein": <number>, "carbs": <number>, "fats": <number>, "fiber": <number>, "sugar": <number>, "sodium": <milligrams>}]}
+- One item per food you can see. Judge each portion from the plate, bowl, hand or packaging around it.
+- If a note says what's in it or how much, trust the note over the photo.
+- Numbers are for that amount, not per 100 g. Drinks: grams equal millilitres.
+- Use common restaurant or USDA values. Don't round everything to tens.
+- If there is no food in the photo, reply {"title": "", "items": []}.`;
+
+/** A shrunk JPEG is well under this; anything larger isn't a photo this endpoint expects. */
+const MAX_PHOTO_BASE64 = 900_000;
+
+/**
+ * The photo and note from a request body, or an error message. The photo is base64 JPEG
+ * (the client shrinks it first); it is passed to the model and never stored.
+ */
+export function readMealPhoto(body) {
+  const photo = typeof body?.photo === 'string' ? body.photo.replace(/^data:image\/jpeg;base64,/, '').trim() : '';
+  if (!photo) return { error: 'Add a photo of your meal.' };
+  if (photo.length > MAX_PHOTO_BASE64) return { error: 'That photo is too large. Try again with a smaller one.' };
+  // Base64 of a JPEG always starts with /9j/ (the bytes FF D8 FF).
+  if (!/^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(photo)) return { error: 'That photo couldn’t be read. Try another one.' };
+  const note = typeof body?.note === 'string' ? body.note.trim().slice(0, 200) : '';
+  return { photo, note };
+}
+
+/** POST /api/food/estimate-photo { photo, note? } */
+export const estimateMealPhoto = async (req, res) => {
+  const { photo, note, error } = readMealPhoto(req.body);
+  if (error) return res.status(400).json({ message: error });
+  try {
+    const { content } = await generateVisionCompletion({
+      system: PHOTO_PROMPT,
+      text: note ? `Estimate this meal. Note from me: ${note}` : 'Estimate this meal.',
+      jpegBase64: photo,
+    });
+    const estimate = parseMealEstimate(content);
+    if (!estimate) {
+      return res.status(422).json({ message: "No food showed up in that photo. Try one that's closer to the plate, or describe it instead." });
+    }
+    return res.json(estimate);
+  } catch (err) {
+    console.error('Meal photo estimate error:', err);
+    return res.status(503).json({ message: 'Photo estimates are unavailable right now. Describe the meal or search the foods instead.' });
   }
 };

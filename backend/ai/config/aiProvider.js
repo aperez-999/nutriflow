@@ -165,6 +165,54 @@ async function callOllama(messages, temperature) {
   return { content, provider: 'ollama' };
 }
 
+/** The Groq model that reads images. GROQ_VISION_MODEL overrides it when Groq changes its list. */
+export const DEFAULT_GROQ_VISION_MODEL = 'qwen/qwen3.8-27b';
+
+/**
+ * One question about one JPEG image, answered as JSON. Only Groq reads images here, so without
+ * a Groq key this throws, and the caller says estimates from photos are unavailable.
+ *
+ * @param {{ system: string, text: string, jpegBase64: string, temperature?: number }} request
+ * @returns {Promise<{ content: string, provider: 'groq' }>}
+ */
+export async function generateVisionCompletion({ system, text, jpegBase64, temperature = 0.2 }) {
+  if (!hasGroqConfig()) throw new Error('Missing GROQ_API_KEY');
+  const model = process.env.GROQ_VISION_MODEL?.trim() || DEFAULT_GROQ_VISION_MODEL;
+  if (!(await takeFromBudget(model))) throw new Error(`${model}: daily budget used`);
+  const response = await fetchCompat('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    timeoutMs: getTimeoutMs('GROQ_TIMEOUT_MS', DEFAULT_GROQ_TIMEOUT_MS),
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${process.env.GROQ_API_KEY}`,
+    },
+    body: JSON.stringify({
+      model,
+      temperature,
+      response_format: { type: 'json_object' },
+      messages: [
+        { role: 'system', content: system },
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text },
+            { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${jpegBase64}` } },
+          ],
+        },
+      ],
+    }),
+  });
+  if (!response.ok) {
+    const body = await response.text().catch(() => '');
+    if (RETIRED_MODEL_ERROR.test(body)) {
+      console.warn(`Groq vision model "${model}" is no longer available. Set GROQ_VISION_MODEL in backend/.env.`);
+    }
+    throw new Error(`${model}: Groq error ${response.status}`);
+  }
+  const data = await response.json();
+  return { content: data?.choices?.[0]?.message?.content?.trim() || '', provider: 'groq' };
+}
+
 /**
  * Generates a chat completion using the configured provider.
  *

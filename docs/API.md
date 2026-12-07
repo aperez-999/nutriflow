@@ -54,6 +54,7 @@ session is over (expired, or ended by a password change); sign in again.
 | `GET /food/search?query=...` | USDA FoodData Central |
 | `GET /food/barcode/:code` | A packaged food by its 8 to 14 digit barcode, from Open Food Facts or USDA branded foods, per 100 g and per serving. `404` when neither knows it |
 | `POST /food/estimate` | (signed in) `{ description }` → the meal described in words, as foods with their numbers. Counts toward a daily allowance |
+| `POST /food/estimate-photo` | (signed in) `{ photo, note? }` → the meal in a photo (base64 JPEG, under about 650 KB; not stored), as foods with their numbers. Shares the estimate allowance |
 | `GET /exercise/search?query=...` | API Ninjas |
 | `GET /exercises` | (signed in) The exercise library with muscle maps and cues. Filters: `muscleGroup`, `equipment`, `difficulty`, `q` |
 

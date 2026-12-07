@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseMealEstimate } from '../controllers/mealEstimateController.js';
+import { parseMealEstimate, readMealPhoto } from '../controllers/mealEstimateController.js';
 
 describe('a described meal', () => {
   it('becomes items to check, with numbers for the amount eaten', () => {
@@ -26,5 +26,19 @@ describe('a described meal', () => {
     assert.equal(parseMealEstimate('{"title":"","items":[]}'), null);
     assert.equal(parseMealEstimate('I can only help with food.'), null);
     assert.equal(parseMealEstimate('{"items": [oops'), null);
+  });
+});
+
+describe('a photo of a meal', () => {
+  it('is read as base64 JPEG, with or without the data prefix, and an optional note', () => {
+    assert.deepEqual(readMealPhoto({ photo: '/9j/4AAQSkZJRg==', note: '  about 200 g of rice ' }), { photo: '/9j/4AAQSkZJRg==', note: 'about 200 g of rice' });
+    assert.equal(readMealPhoto({ photo: 'data:image/jpeg;base64,/9j/4AAQ' }).photo, '/9j/4AAQ');
+  });
+
+  it('turns away anything that is not a JPEG of a sensible size', () => {
+    assert.ok(readMealPhoto({}).error);
+    assert.ok(readMealPhoto({ photo: 'iVBORw0KGgo=' }).error, 'A PNG');
+    assert.ok(readMealPhoto({ photo: '/9j/<script>' }).error, 'Not base64');
+    assert.ok(readMealPhoto({ photo: '/9j/' + 'A'.repeat(900_000) }).error, 'Too large');
   });
 });

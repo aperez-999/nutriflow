@@ -35,7 +35,8 @@ back the API contract the chat relies on:
   `AI_PROVIDER` forces one. If Groq has retired `GROQ_MODEL`, it retries with
   `DEFAULT_GROQ_MODEL` (`openai/gpt-oss-120b`) and logs a warning. Each model has a daily
   request budget; when the main one runs out, answers come from the lighter
-  `openai/gpt-oss-20b`.
+  `openai/gpt-oss-20b`. Meal photos go to Groq's image model (`GROQ_VISION_MODEL`, by default
+  `qwen/qwen3.8-27b`) through `generateVisionCompletion`; there is no Ollama fallback for them.
 - **`prompts/coachPrompt.js`**: the coach persona, the length rules (one-line answer, at most
   three bullets) and the summary of the user's recent log.
 - **`tools/`**: load the signed-in user's recent workouts, meals, check-ins and coach notes.
