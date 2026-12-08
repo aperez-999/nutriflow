@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkedCalories, foodFromOpenFoodFacts, foodFromUsda, normalizeBarcode, usdaBarcodeQuery } from '../controllers/barcodeController.js';
+import { chooseCalories, foodFromOpenFoodFacts, foodFromUsda, normalizeBarcode, usdaBarcodeQuery } from '../controllers/barcodeController.js';
 
 describe('barcode lookup', () => {
   it('accepts 8 to 14 digits only', () => {
@@ -93,29 +93,39 @@ describe('barcode lookup', () => {
   });
 });
 
-describe('Open Food Facts calories, checked against the macros', () => {
-  const bagel = {
-    product_name: 'Plain Bagels',
-    serving_size: '95 g',
-    serving_quantity: 95,
-    nutriments: {
+describe('Barcode calories, read the way a label is', () => {
+  const product = (nutriments, serving = 28) => ({ product_name: 'Test', serving_size: `${serving} g`, serving_quantity: serving, nutriments });
+  const servingKcal = (food) => food.serving.nutrition.calories;
+
+  it('a bagel whose kcal disagrees with its macros takes the kJ figure that agrees', () => {
+    const food = foodFromOpenFoodFacts(product({
       'energy-kcal_100g': 228.57, 'energy-kj_100g': 1076.5, proteins_100g: 10.53, carbohydrates_100g: 48.42, fat_100g: 1.58,
       'energy-kcal_serving': 217,
-    },
-  };
-
-  it('uses the kJ figure when the kcal disagrees with the macros and the kJ agrees', () => {
-    const food = foodFromOpenFoodFacts(bagel, '4099100024975');
-    const kcal = food.serving.nutrition.calories;
-    assert.ok(kcal > 240 && kcal < 248, `a 95 g bagel: ${kcal} kcal`);
+    }, 95), '1');
+    assert.ok(servingKcal(food) > 240 && servingKcal(food) < 248, `${servingKcal(food)} kcal`);
   });
 
-  it('keeps a kcal figure that agrees with the macros', () => {
-    assert.equal(checkedCalories({ 'energy-kcal_100g': 250, 'energy-kj_100g': 900, proteins_100g: 10, carbohydrates_100g: 48, fat_100g: 1.5 }), 250);
+  it('pepperoni reads exactly its label line, not a rounded per-100 g figure', () => {
+    const food = foodFromOpenFoodFacts(product({
+      'energy-kcal_100g': 257, proteins_100g: 32.1, carbohydrates_100g: 0, fat_100g: 12.5, 'energy-kcal_serving': 70,
+    }), '2');
+    assert.equal(servingKcal(food), 70);
   });
 
-  it('keeps the kcal when nothing agrees, and when there is no kJ', () => {
-    assert.equal(checkedCalories({ 'energy-kcal_100g': 150, 'energy-kj_100g': 500, proteins_100g: 10, carbohydrates_100g: 48, fat_100g: 1.5 }), 150);
-    assert.equal(checkedCalories({ 'energy-kcal_100g': 150, proteins_100g: 10, carbohydrates_100g: 48, fat_100g: 1.5 }), 150);
+  it('rice cakes recorded at 30 kcal for 28 g, with macros of 120, read from the macros', () => {
+    const food = foodFromOpenFoodFacts(product({
+      'energy-kcal_100g': 107, 'energy-kj_100g': 448, proteins_100g: 3.57, carbohydrates_100g: 75, fat_100g: 14.29,
+    }), '3');
+    assert.ok(servingKcal(food) > 110 && servingKcal(food) < 130, `${servingKcal(food)} kcal`);
+  });
+
+  it('a high-fiber food keeps its label, which counts fiber for less', () => {
+    // 30 g: 90 kcal on the label; 4 g protein, 24 g carbs with 10 g fiber, 1 g fat.
+    assert.equal(chooseCalories({ candidates: [300], protein: 13.3, carbs: 80, fat: 3.3, fiber: 33.3 }), 300);
+  });
+
+  it('keeps a figure that agrees, and anything when there are no macros', () => {
+    assert.equal(chooseCalories({ candidates: [250, 900 / 4.184], protein: 10, carbs: 48, fat: 1.5 }), 250);
+    assert.equal(chooseCalories({ candidates: [42] }), 42);
   });
 });

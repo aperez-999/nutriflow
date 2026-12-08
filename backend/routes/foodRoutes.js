@@ -2,6 +2,7 @@ import express from 'express';
 import { searchFood } from '../controllers/foodController.js';
 import { lookUpBarcode } from '../controllers/barcodeController.js';
 import { estimateMeal, estimateMealPhoto } from '../controllers/mealEstimateController.js';
+import { readLabel } from '../controllers/labelController.js';
 import { protect } from '../middleware/authMiddleware.js';
 import { aiBurstLimiter, dailyAllowance, foodLookupLimiter } from '../middleware/rateLimits.js';
 
@@ -13,5 +14,7 @@ router.get('/barcode/:code', foodLookupLimiter, lookUpBarcode);
 router.post('/estimate', aiBurstLimiter, protect, dailyAllowance('estimate'), estimateMeal);
 // A photo shares the same allowance: either way it is one estimate.
 router.post('/estimate-photo', aiBurstLimiter, protect, dailyAllowance('estimate'), estimateMealPhoto);
+// A photo of a Nutrition Facts label, for a barcode the databases don't know.
+router.post('/read-label', aiBurstLimiter, protect, dailyAllowance('estimate'), readLabel);
 
 export default router;

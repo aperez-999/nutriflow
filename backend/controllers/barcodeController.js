@@ -35,20 +35,46 @@ function nutrition(calories, protein, carbs, fats, fiber, sugar, sodium) {
 }
 
 /**
- * Calories per 100 g from an Open Food Facts record, checked against itself. Its kcal and kJ are
- * often entered separately, and when they disagree the macros (4 kcal a gram of protein or
- * carbs, 9 of fat) say which is right: a kcal figure more than 7% off the macros is replaced by
- * the kJ figure when that one agrees with them. Otherwise the kcal stands as entered.
+ * Calories per 100 g, chosen the way a person reads a package. Records often hold the label's
+ * per-serving calories, a per-100 g figure and a kJ figure entered separately, and some are
+ * wrong; the macros say which to trust. In order: the label's serving line, the per-100 g kcal,
+ * the kJ, the first that agrees with the macros (4 kcal a gram of protein and carbs, 9 of fat,
+ * fiber counting 2 to 4). When none agrees but one is close, the label's figure stands, since
+ * fiber and sugar alcohols move real labels a little. When every figure is far off (a serving's
+ * calories entered as per 100 g, say), the macros give the calories.
  */
-export function checkedCalories(n) {
-  const kcal = Number(n['energy-kcal_100g']);
-  if (!Number.isFinite(kcal)) return n['energy-kcal_100g'];
+export function chooseCalories({ candidates, protein, carbs, fat, fiber }) {
+  const figures = candidates.map(Number).filter((value) => Number.isFinite(value) && value > 0);
+  const p = Number(protein) || 0;
+  const c = Number(carbs) || 0;
+  const f = Number(fat) || 0;
+  const fib = Math.min(Number(fiber) || 0, c);
+  const high = 4 * p + 4 * c + 9 * f;
+  const low = high - 2 * fib;
+  if (high < 20) return figures[0];
+  const off = (value) => (value < low ? (low - value) / low : value > high ? (value - high) / high : 0);
+  const agreeing = figures.find((value) => off(value) <= 0.08);
+  if (agreeing !== undefined) return agreeing;
+  const close = figures.find((value) => off(value) <= 0.35);
+  if (close !== undefined) return close;
+  return (low + high) / 2;
+}
+
+/** The kcal per 100 g of an Open Food Facts record (see chooseCalories). */
+export function openFoodFactsCalories(n, servingAmount) {
+  const perServing = Number(n['energy-kcal_serving']);
   const kj = Number(n['energy-kj_100g'] ?? n.energy_100g);
-  const fromMacros = 4 * (Number(n.proteins_100g) || 0) + 4 * (Number(n.carbohydrates_100g) || 0) + 9 * (Number(n.fat_100g) || 0);
-  if (!Number.isFinite(kj) || kj <= 0 || fromMacros < 20) return kcal;
-  const fromKj = kj / 4.184;
-  const off = (value) => Math.abs(value - fromMacros) / fromMacros;
-  return off(kcal) > 0.07 && off(fromKj) <= 0.07 ? fromKj : kcal;
+  return chooseCalories({
+    candidates: [
+      servingAmount > 0 && Number.isFinite(perServing) ? (perServing * 100) / servingAmount : null,
+      n['energy-kcal_100g'],
+      Number.isFinite(kj) ? kj / 4.184 : null,
+    ],
+    protein: n.proteins_100g,
+    carbs: n.carbohydrates_100g,
+    fat: n.fat_100g,
+    fiber: n.fiber_100g,
+  });
 }
 
 const unitOf = (unit) => (/^(ml|mlt|l)$/i.test(String(unit || '').trim()) ? 'ml' : 'g');
@@ -58,9 +84,9 @@ export function foodFromOpenFoodFacts(product, barcode) {
   if (!product) return null;
   const n = product.nutriments || {};
   const mg = (grams) => (grams === undefined || grams === null ? undefined : Number(grams) * 1000);
-  const per100 = nutrition(checkedCalories(n), n.proteins_100g, n.carbohydrates_100g, n.fat_100g, n.fiber_100g, n.sugars_100g, mg(n.sodium_100g));
-  const servingNutrition = nutrition(n['energy-kcal_serving'], n.proteins_serving, n.carbohydrates_serving, n.fat_serving, n.fiber_serving, n.sugars_serving, mg(n.sodium_serving));
   const servingAmount = Number(product.serving_quantity);
+  const per100 = nutrition(openFoodFactsCalories(n, servingAmount), n.proteins_100g, n.carbohydrates_100g, n.fat_100g, n.fiber_100g, n.sugars_100g, mg(n.sodium_100g));
+  const servingNutrition = nutrition(n['energy-kcal_serving'], n.proteins_serving, n.carbohydrates_serving, n.fat_serving, n.fiber_serving, n.sugars_serving, mg(n.sodium_serving));
   const unit = unitOf(product.serving_quantity_unit || product.product_quantity_unit);
 
   let serving = null;
@@ -98,7 +124,8 @@ export function foodFromOpenFoodFacts(product, barcode) {
 export function foodFromUsda(food, barcode) {
   if (!food) return null;
   const value = (id) => food.foodNutrients?.find((item) => item.nutrientId === id)?.value;
-  const per100 = nutrition(value(1008), value(1003), value(1005), value(1004), value(1079), value(2000), value(1093));
+  const kcal = chooseCalories({ candidates: [value(1008)], protein: value(1003), carbs: value(1005), fat: value(1004), fiber: value(1079) });
+  const per100 = nutrition(kcal, value(1003), value(1005), value(1004), value(1079), value(2000), value(1093));
   if (!per100) return null;
 
   const amount = Number(food.servingSize);
