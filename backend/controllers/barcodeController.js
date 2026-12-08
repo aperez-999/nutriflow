@@ -34,6 +34,23 @@ function nutrition(calories, protein, carbs, fats, fiber, sugar, sodium) {
   };
 }
 
+/**
+ * Calories per 100 g from an Open Food Facts record, checked against itself. Its kcal and kJ are
+ * often entered separately, and when they disagree the macros (4 kcal a gram of protein or
+ * carbs, 9 of fat) say which is right: a kcal figure more than 7% off the macros is replaced by
+ * the kJ figure when that one agrees with them. Otherwise the kcal stands as entered.
+ */
+export function checkedCalories(n) {
+  const kcal = Number(n['energy-kcal_100g']);
+  if (!Number.isFinite(kcal)) return n['energy-kcal_100g'];
+  const kj = Number(n['energy-kj_100g'] ?? n.energy_100g);
+  const fromMacros = 4 * (Number(n.proteins_100g) || 0) + 4 * (Number(n.carbohydrates_100g) || 0) + 9 * (Number(n.fat_100g) || 0);
+  if (!Number.isFinite(kj) || kj <= 0 || fromMacros < 20) return kcal;
+  const fromKj = kj / 4.184;
+  const off = (value) => Math.abs(value - fromMacros) / fromMacros;
+  return off(kcal) > 0.07 && off(fromKj) <= 0.07 ? fromKj : kcal;
+}
+
 const unitOf = (unit) => (/^(ml|mlt|l)$/i.test(String(unit || '').trim()) ? 'ml' : 'g');
 
 /** An Open Food Facts product, or null when it has no calories to log. */
@@ -41,7 +58,7 @@ export function foodFromOpenFoodFacts(product, barcode) {
   if (!product) return null;
   const n = product.nutriments || {};
   const mg = (grams) => (grams === undefined || grams === null ? undefined : Number(grams) * 1000);
-  const per100 = nutrition(n['energy-kcal_100g'], n.proteins_100g, n.carbohydrates_100g, n.fat_100g, n.fiber_100g, n.sugars_100g, mg(n.sodium_100g));
+  const per100 = nutrition(checkedCalories(n), n.proteins_100g, n.carbohydrates_100g, n.fat_100g, n.fiber_100g, n.sugars_100g, mg(n.sodium_100g));
   const servingNutrition = nutrition(n['energy-kcal_serving'], n.proteins_serving, n.carbohydrates_serving, n.fat_serving, n.fiber_serving, n.sugars_serving, mg(n.sodium_serving));
   const servingAmount = Number(product.serving_quantity);
   const unit = unitOf(product.serving_quantity_unit || product.product_quantity_unit);

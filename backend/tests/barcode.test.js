@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { foodFromOpenFoodFacts, foodFromUsda, normalizeBarcode, usdaBarcodeQuery } from '../controllers/barcodeController.js';
+import { checkedCalories, foodFromOpenFoodFacts, foodFromUsda, normalizeBarcode, usdaBarcodeQuery } from '../controllers/barcodeController.js';
 
 describe('barcode lookup', () => {
   it('accepts 8 to 14 digits only', () => {
@@ -90,5 +90,32 @@ describe('barcode lookup', () => {
     assert.equal(food.brand, 'Chobani');
     assert.equal(food.serving.label, '1 container (150 g)');
     assert.equal(food.serving.nutrition.protein, 15);
+  });
+});
+
+describe('Open Food Facts calories, checked against the macros', () => {
+  const bagel = {
+    product_name: 'Plain Bagels',
+    serving_size: '95 g',
+    serving_quantity: 95,
+    nutriments: {
+      'energy-kcal_100g': 228.57, 'energy-kj_100g': 1076.5, proteins_100g: 10.53, carbohydrates_100g: 48.42, fat_100g: 1.58,
+      'energy-kcal_serving': 217,
+    },
+  };
+
+  it('uses the kJ figure when the kcal disagrees with the macros and the kJ agrees', () => {
+    const food = foodFromOpenFoodFacts(bagel, '4099100024975');
+    const kcal = food.serving.nutrition.calories;
+    assert.ok(kcal > 240 && kcal < 248, `a 95 g bagel: ${kcal} kcal`);
+  });
+
+  it('keeps a kcal figure that agrees with the macros', () => {
+    assert.equal(checkedCalories({ 'energy-kcal_100g': 250, 'energy-kj_100g': 900, proteins_100g: 10, carbohydrates_100g: 48, fat_100g: 1.5 }), 250);
+  });
+
+  it('keeps the kcal when nothing agrees, and when there is no kJ', () => {
+    assert.equal(checkedCalories({ 'energy-kcal_100g': 150, 'energy-kj_100g': 500, proteins_100g: 10, carbohydrates_100g: 48, fat_100g: 1.5 }), 150);
+    assert.equal(checkedCalories({ 'energy-kcal_100g': 150, proteins_100g: 10, carbohydrates_100g: 48, fat_100g: 1.5 }), 150);
   });
 });
