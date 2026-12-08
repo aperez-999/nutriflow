@@ -47,7 +47,7 @@ session is over (expired, or ended by a password change); sign in again.
 
 | Route | |
 | --- | --- |
-| `GET` · `POST /diets`, `PUT` · `DELETE /diets/:id` | Meals: `foodName`, `mealType`, `calories`, `protein`, `carbs`, `fats`, and optionally `fiber`, `sugar` (g), `sodium` (mg), and `grams` with `unit` (`g` or `ml`) for how much was eaten |
+| `GET` · `POST /diets`, `PUT` · `DELETE /diets/:id` | Meals: `foodName`, `mealType`, `calories`, `protein`, `carbs`, `fats`, and optionally `fiber`, `sugar` (g), `sodium` (mg), `grams` with `unit` (`g` or `ml`) for how much was eaten, and `portion` (`{ quantity, kind, name, size }`, e.g. 1.5 of `cup, cooked` at 158 g) for the amount as it was picked; `null` clears it |
 | `GET` · `POST /workouts`, `PUT` · `DELETE /workouts/:id` | Workouts. Optional `activity` (what it was, e.g. `Push`, `Treadmill`), `speedKmh` (0–30) and `inclinePercent` (0–20); `null` clears speed and incline |
 | `GET /checkins?limit=30`, `PUT /checkins/:dayKey` | Morning check-ins, one per `YYYY-MM-DD`: sleep, energy and soreness (1 to 5), water, and optionally `soreAreas` (legs, back, chest, shoulders, arms, core) and `minutesAvailable` (0 is a rest day) |
 | `GET /weights`, `PUT` · `DELETE /weights/:dayKey` | Weigh-ins, one per day |

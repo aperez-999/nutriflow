@@ -48,7 +48,19 @@ const dietSchema = new mongoose.Schema({
     // How much was eaten, when known: its weight in grams (millilitres for a drink, with
     // unit 'ml'), so the amount can be changed later and the numbers follow.
     grams: { type: Number, min: 0, max: 5000 },
-    unit: { type: String, enum: ['g', 'ml'] }
+    unit: { type: String, enum: ['g', 'ml'] },
+    // The amount as it was picked: how many of which measure ("1.5" of "cup, cooked", 158 g
+    // each), so it reads the same in the diary and can be changed in the same measure.
+    portion: {
+      type: new mongoose.Schema({
+        quantity: { type: Number, min: 0, max: 5000, required: true },
+        kind: { type: String, enum: ['serving', 'measure', 'gram', 'ounce', 'millilitre', 'fluidOunce'], required: true },
+        name: { type: String, trim: true, maxlength: 80, required: true },
+        // Grams (or ml) in one of it; unknown for a serving the label doesn't weigh.
+        size: { type: Number, min: 0, max: 5000 }
+      }, { _id: false }),
+      default: undefined
+    }
 }, {
   timestamps: true
 });

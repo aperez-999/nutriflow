@@ -20,7 +20,7 @@ function parseNumber(value) {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-function buildDietInput(body, { partial = false } = {}) {
+export function buildDietInput(body, { partial = false } = {}) {
   const next = {};
 
   if (body.date !== undefined) {
@@ -110,7 +110,27 @@ function buildDietInput(body, { partial = false } = {}) {
     next.unit = body.unit === 'ml' ? 'ml' : 'g';
   }
 
+  if (body.portion !== undefined) {
+    next.portion = parsePortion(body.portion);
+  }
+
   return next;
+}
+
+const PORTION_KINDS = ['serving', 'measure', 'gram', 'ounce', 'millilitre', 'fluidOunce'];
+
+/** The amount as picked ({ quantity, kind, name, size }); null clears it. */
+export function parsePortion(value) {
+  if (value === null || value === '') return null;
+  if (typeof value !== 'object') throw new Error('Please provide a valid portion');
+  const quantity = parseNumber(value.quantity);
+  const name = String(value.name ?? '').trim();
+  const size = value.size === undefined || value.size === null ? undefined : parseNumber(value.size);
+  if (quantity === null || quantity <= 0 || quantity > 5000 || !PORTION_KINDS.includes(value.kind)
+      || !name || name.length > 80 || size === null || (size !== undefined && (size <= 0 || size > 5000))) {
+    throw new Error('Please provide a valid portion');
+  }
+  return { quantity, kind: value.kind, name, ...(size !== undefined && { size }) };
 }
 
 // @desc    Get all diets for a user
