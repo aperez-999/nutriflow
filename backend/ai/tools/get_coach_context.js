@@ -41,6 +41,46 @@ function cleanVerdict(verdict) {
   return { level: verdict.level, score };
 }
 
+/** Activity levels for maintenance, with their usual multipliers of resting burn. */
+const ACTIVITY = [
+  ['mostly sitting, little exercise', 1.2],
+  ['1 to 3 workouts a week', 1.375],
+  ['3 to 5 workouts a week', 1.55],
+  ['6 or 7 workouts a week', 1.725],
+];
+
+/**
+ * Their body, and the calorie math from it, worked out here so the coach never has to guess:
+ * resting burn by Mifflin-St Jeor, and maintenance at each activity level. Also what's missing,
+ * so the coach can ask for it instead of assuming.
+ */
+export function describeBody(body = {}, { weightKg, now = new Date() } = {}) {
+  const kg = weightKg ?? body.weightKg;
+  const age = body.birthYear ? now.getUTCFullYear() - body.birthYear : null;
+  const known = [
+    body.heightCm && `${Math.round(body.heightCm)} cm`,
+    kg && `${Math.round(kg * 10) / 10} kg`,
+    age && `${age} years old`,
+    body.sex,
+  ].filter(Boolean);
+  const missing = [
+    !body.heightCm && 'height',
+    !kg && 'weight',
+    !age && 'age',
+    !body.sex && 'sex',
+  ].filter(Boolean);
+  const lines = [known.length ? `- Body: ${known.join(', ')}.` : '- Body: not set in their profile.'];
+  if (!missing.length) {
+    const resting = 10 * kg + 6.25 * body.heightCm - 5 * age + (body.sex === 'male' ? 5 : -161);
+    const round = (value) => Math.round(value / 10) * 10;
+    lines.push(`- Resting burn about ${round(resting).toLocaleString('en-US')} kcal a day (Mifflin-St Jeor). Maintenance by activity: ${
+      ACTIVITY.map(([label, factor]) => `${label} about ${round(resting * factor).toLocaleString('en-US')}`).join('; ')}.`);
+  } else {
+    lines.push(`- Missing for calorie math: ${missing.join(', ')}. Ask for these before giving a maintenance or calorie number.`);
+  }
+  return lines;
+}
+
 /** Today's macro targets, as the clients work them out: fat 30% of calories unless set, carbs the rest, moved by the verdict. */
 export function targetsFor(goals = {}, level) {
   const calories = goals.dailyCalories ?? 2000;
@@ -86,7 +126,7 @@ function heartLine(checkIn) {
  * The brief the coach reads before answering, as plain lines. Pure, so it can be tested:
  * `diets` and `workouts` cover at least the last eight days, `now` is the moment of the question.
  */
-export function describeCoachContext({ user, diets = [], workouts = [], checkIns = [], notes = [], energy = null, timeZone = 'UTC', verdict = null, now = new Date() }) {
+export function describeCoachContext({ user, diets = [], workouts = [], checkIns = [], notes = [], energy = null, latestKg = null, timeZone = 'UTC', verdict = null, now = new Date() }) {
   const today = dayKeyIn(now, timeZone);
   const name = user?.username || 'this person';
   const lines = [`About ${name} (fit every answer to them; don't recite this back):`];
@@ -102,6 +142,7 @@ export function describeCoachContext({ user, diets = [], workouts = [], checkIns
   if (notes.length) {
     lines.push(`- What they told you before: ${notes.map((note) => note.text).join('; ')}.`);
   }
+  lines.push(...describeBody(user?.body, { weightKg: energy?.trendKg ?? latestKg, now }));
 
   // Today, on their calendar.
   const todayCheckIn = checkIns.find((checkIn) => checkIn.dayKey === today) || null;
@@ -200,7 +241,7 @@ export function describeCoachContext({ user, diets = [], workouts = [], checkIns
 export async function get_coach_context(userId, { timeZone, verdict, now = new Date() } = {}) {
   const since = new Date(now.getTime() - 29 * DAY_MS);
   const [user, diets, workouts, checkIns, notes, weighIns] = await Promise.all([
-    User.findById(userId).select('username goals about').lean(),
+    User.findById(userId).select('username goals about body').lean(),
     Diet.find({ user: userId, date: { $gte: since } }).lean(),
     Workout.find({ user: userId, date: { $gte: since } }).lean(),
     CheckIn.find({ user: userId }).sort({ dayKey: -1 }).limit(2).lean(),
@@ -211,6 +252,9 @@ export async function get_coach_context(userId, { timeZone, verdict, now = new D
   const energy = energyBalance({ weighIns, diets, today: dayKeyIn(now, zone), timeZone: zone, goal: user?.about?.goal, currentTarget: user?.goals?.dailyCalories });
   return {
     user,
-    summary: describeCoachContext({ user, diets, workouts, checkIns, notes, energy, timeZone: zone, verdict, now }),
+    summary: describeCoachContext({
+      user, diets, workouts, checkIns, notes, energy, timeZone: zone, verdict, now,
+      latestKg: [...weighIns].sort((a, b) => b.dayKey.localeCompare(a.dayKey))[0]?.kg ?? null,
+    }),
   };
 }

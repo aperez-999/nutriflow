@@ -115,3 +115,26 @@ describe('the coach brief and weight', () => {
     assert.match(brief, /Weight trend 78\.1 kg \(-0\.5 kg a week\)\. From their logs they burn about 2,550 kcal a day; for their goal NutriFlow suggests 2,000 kcal\./);
   });
 });
+
+describe('The body in the coach brief', () => {
+  it('works out resting burn and maintenance, so the coach never guesses', async () => {
+    const { describeBody } = await import('../ai/tools/get_coach_context.js');
+    const lines = describeBody({ heightCm: 180, weightKg: 80, birthYear: 1999, sex: 'male' }, { now: new Date('2026-12-08T12:00:00Z') });
+    // 10×80 + 6.25×180 − 5×27 + 5 = 1795 → 1,800; 3 to 5 workouts ×1.55 = 2,782 → 2,780.
+    assert.match(lines[0], /180 cm, 80 kg, 27 years old, male/);
+    assert.match(lines[1], /Resting burn about 1,800 kcal/);
+    assert.match(lines[1], /3 to 5 workouts a week about 2,780/);
+  });
+
+  it('uses the logged weight over the profile one', async () => {
+    const { describeBody } = await import('../ai/tools/get_coach_context.js');
+    const lines = describeBody({ heightCm: 180, weightKg: 90, birthYear: 1999, sex: 'male' }, { weightKg: 80, now: new Date('2026-12-08T12:00:00Z') });
+    assert.match(lines[0], /80 kg/);
+  });
+
+  it('says what is missing, so the coach asks', async () => {
+    const { describeBody } = await import('../ai/tools/get_coach_context.js');
+    const lines = describeBody({ weightKg: 80 });
+    assert.match(lines[1], /Missing for calorie math: height, age, sex/);
+  });
+});

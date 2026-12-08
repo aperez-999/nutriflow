@@ -28,3 +28,9 @@ describe('coach voice', () => {
     assert.doesNotMatch(rest, /—|personali[sz]e|journey|crucial|boost/i);
   });
 });
+
+describe('separators in prose', () => {
+  it('become commas, while bullets and ranges stay', () => {
+    assert.equal(humanize('Eat first - then train; sleep · water\n- bullet\n3-5 sets'), 'Eat first, then train, sleep, water\n- bullet\n3-5 sets');
+  });
+});
