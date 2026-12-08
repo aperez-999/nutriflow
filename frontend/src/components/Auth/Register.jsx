@@ -20,7 +20,7 @@ import GoogleButton from './GoogleButton';
 import PasswordInput from './PasswordInput';
 import { LEVEL_LABEL } from '../Dashboard/components/verdict';
 
-const MIN_PASSWORD_LENGTH = 8;
+const MIN_PASSWORD_LENGTH = 10;
 
 function Register() {
   const [formData, setFormData] = useState({ username: '', email: '', password: '', confirmPassword: '' });

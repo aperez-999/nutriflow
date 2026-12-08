@@ -13,7 +13,8 @@ import bcrypt from 'bcryptjs';
 import { validationResult } from 'express-validator';
 import jwt from 'jsonwebtoken';
 import { escapeHtml, isMailConfigured, sendMail } from '../utils/mailer.js';
-import { PASSWORD_MIN, PASSWORD_RULE, clearSessionCookie, startSession } from '../utils/session.js';
+import { PASSWORD_MIN, PASSWORD_RULE, clearSessionCookie, passwordProblem, startSession } from '../utils/session.js';
+import { LOGIN_CODE, issueCode, signChallenge } from '../utils/loginCodes.js';
 import { verifyGoogleIdToken } from '../utils/googleAuth.js';
 
 const DEFAULT_MEALS = ['Breakfast', 'Lunch', 'Dinner', 'Snack'];
@@ -26,6 +27,8 @@ function buildUserPayload(user) {
     emailVerified: Boolean(user.emailVerified),
     // Whether the account has a password (Google accounts start without one) and Google linked.
     hasPassword: Boolean(user.password),
+    // Two-step sign-in: a code by email after the password.
+    twoFactor: Boolean(user.twoFactorEnabled),
     google: Boolean(user.googleId),
     preferences: {
       notificationsEnabled: user.preferences?.notificationsEnabled ?? true,
@@ -66,6 +69,15 @@ function buildUserPayload(user) {
     },
   };
 }
+
+/** "a•••@gmail.com", so the sign-in screen can say where the code went without showing all of it. */
+export function maskEmail(email) {
+  const [local, domain] = String(email || '').split('@');
+  if (!domain) return '';
+  return `${local.slice(0, 1)}${'•'.repeat(Math.max(local.length - 1, 1))}@${domain}`;
+}
+
+export { buildUserPayload, sendAccountNotice };
 
 // Names are unique, so two people called Alex need to tell themselves apart.
 const NAME_TAKEN = 'That name is taken. Try adding an initial or a nickname.';
@@ -169,6 +181,10 @@ export const register = async (req, res) => {
   if (!username || !email || !password) {
     return res.status(400).json({ message: 'Username, email and password are required' });
   }
+  const weak = passwordProblem(password, { email, username });
+  if (weak) {
+    return res.status(400).json({ message: weak });
+  }
 
   try {
     const existingUser = await User.findOne({
@@ -223,6 +239,14 @@ export const login = async (req, res) => {
     const isMatch = await bcrypt.compare(password, user.password);
     if (!isMatch) {
       return res.status(401).json({ message: 'Invalid email or password' });
+    }
+
+    // Two-step sign-in: no session yet, just a code to the inbox and a challenge to send it back with.
+    if (user.twoFactorEnabled) {
+      if (!(await issueCode(user, LOGIN_CODE))) {
+        return res.status(503).json({ message: "We couldn't send your sign-in code. Try again in a few minutes." });
+      }
+      return res.status(200).json({ twoFactor: true, challenge: signChallenge(user), email: maskEmail(user.email) });
     }
 
     const token = startSession(req, res, user);
@@ -509,6 +533,10 @@ export const changePassword = async (req, res) => {
     if (!user) {
       return res.status(404).json({ message: 'User not found' });
     }
+    const weak = passwordProblem(newPassword, user);
+    if (weak) {
+      return res.status(400).json({ message: weak });
+    }
 
     // A Google account sets its first password without one; any other needs the current one.
     if (user.password && !(await bcrypt.compare(currentPassword, user.password))) {
@@ -643,6 +671,10 @@ export const resetPassword = async (req, res) => {
     });
     if (!user) {
       return res.status(400).json({ message: 'Invalid or expired reset token' });
+    }
+    const weak = passwordProblem(req.body.password, user);
+    if (weak) {
+      return res.status(400).json({ message: weak });
     }
 
     user.password = await bcrypt.hash(String(req.body.password || ''), 12);

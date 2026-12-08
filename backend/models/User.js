@@ -77,6 +77,15 @@ const userSchema = new mongoose.Schema({
     injuries: { type: String, trim: true, maxlength: 200 },
     note: { type: String, trim: true, maxlength: 300 },
   },
+  // Two-step sign-in: after the password, a 6-digit code sent to the account's email.
+  twoFactorEnabled: { type: Boolean, default: false },
+  // The one code waiting to be used (hashed): to sign in, or to turn two-step sign-in on.
+  emailCode: {
+    hash: String,
+    purpose: { type: String, enum: ['login', 'enable'] },
+    expires: Date,
+    attempts: { type: Number, default: 0 },
+  },
   resetPasswordToken: String,
   resetPasswordExpires: Date,
   verifyEmailToken: String,

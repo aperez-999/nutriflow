@@ -29,6 +29,7 @@ import {
   resendVerification,
 } from '../controllers/authController.js';
 import { ABOUT_DIETS, ABOUT_GOALS } from '../models/User.js';
+import { disableTwoFactor, enableTwoFactor, resendLoginCode, startTwoFactor, verifyLoginCode } from '../controllers/twoFactorController.js';
 import { protect } from '../middleware/authMiddleware.js';
 import { forgotPasswordLimiter, logInLimiter, photoLimiter, signUpLimiter } from '../middleware/rateLimits.js';
 import { PASSWORD_MIN, PASSWORD_RULE } from '../utils/session.js';
@@ -66,6 +67,13 @@ router.post(
   ],
   login
 );
+
+// The second step of a two-step sign-in, limited like logging in.
+router.post('/login/code', logInLimiter, verifyLoginCode);
+router.post('/login/code/resend', forgotPasswordLimiter, resendLoginCode);
+router.post('/me/two-factor/start', protect, forgotPasswordLimiter, startTwoFactor);
+router.post('/me/two-factor', protect, logInLimiter, enableTwoFactor);
+router.delete('/me/two-factor', protect, disableTwoFactor);
 
 router.put(
   '/me',

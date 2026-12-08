@@ -56,8 +56,8 @@ function ResetPassword() {
           )}
           <FormControl isRequired>
             <FormLabel>New password</FormLabel>
-            <PasswordInput autoComplete="new-password" minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} />
-            <FormHelperText color="fg.muted">At least 8 characters. Every device is signed out after.</FormHelperText>
+            <PasswordInput autoComplete="new-password" minLength={10} value={password} onChange={(e) => setPassword(e.target.value)} />
+            <FormHelperText color="fg.muted">At least 10 characters. Every device is signed out after.</FormHelperText>
           </FormControl>
           <FormControl isRequired isInvalid={mismatch}>
             <FormLabel>Confirm new password</FormLabel>

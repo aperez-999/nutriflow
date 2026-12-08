@@ -55,7 +55,7 @@ How it works:
 - No ads, no analytics, no tracking scripts. Data is used only to run the app for you
   ([privacy policy](https://nutriflowdev.vercel.app/privacy)).
 - Sign in with email and password or with Google. Passwords are hashed with bcrypt and need at
-  least 8 characters.
+  least 10 characters. Two-step sign-in (an emailed code after the password) is optional.
 - The website's session lives in an httpOnly, same-site cookie that scripts can't read, and
   every write needs the site's own request header. Changing or resetting a password signs out
   every other device.

@@ -13,7 +13,7 @@ import {
 } from '@chakra-ui/react';
 import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import { AuthContext } from '../../context/AuthContext';
-import { login as loginApi } from '../../services/api';
+import { login as loginApi, resendLoginCode, verifyLoginCode } from '../../services/api';
 import AuthLayout from './AuthLayout';
 import { LoginPanel } from './AuthPanels';
 import GoogleButton from './GoogleButton';
@@ -34,6 +34,10 @@ function Login() {
   const [credentials, setCredentials] = useState(() => ({ email: location.state?.email || remembered?.email || '', password: '' }));
   const [formError, setFormError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  // Set when the password was right and an emailed code is the second step.
+  const [challenge, setChallenge] = useState(null);
+  const [code, setCode] = useState('');
+  const [notice, setNotice] = useState('');
   const navigate = useNavigate();
   const { login } = useContext(AuthContext);
 
@@ -45,12 +49,42 @@ function Login() {
     setIsLoading(true);
     try {
       const response = await loginApi(credentials);
+      if (response?.twoFactor) {
+        setChallenge(response);
+        return;
+      }
       login(response);
       navigate(from || '/dashboard', { replace: true });
     } catch (error) {
       setFormError(error?.message || error.response?.data?.message || 'That email and password don’t match. Try again.');
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const submitCode = async (e) => {
+    e.preventDefault();
+    setFormError('');
+    setIsLoading(true);
+    try {
+      const response = await verifyLoginCode({ challenge: challenge.challenge, code });
+      login(response);
+      navigate(from || '/dashboard', { replace: true });
+    } catch (error) {
+      setFormError(error?.message || 'That code didn’t work. Try again.');
+      setCode('');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const sendNewCode = async () => {
+    setFormError('');
+    try {
+      const { message } = await resendLoginCode(challenge.challenge);
+      setNotice(message);
+    } catch (error) {
+      setFormError(error?.message || 'Unable to send a new code right now');
     }
   };
 
@@ -62,6 +96,46 @@ function Login() {
 
   const destination = from && DESTINATIONS[from.split(/[?#]/)[0]];
   const prefilled = Boolean(credentials.email);
+
+  if (challenge) {
+    return (
+      <AuthLayout
+        panel={<LoginPanel />}
+        title="Check your email."
+        description={`We sent a 6-digit code to ${challenge.email}.`}
+        footer={<Link as="button" type="button" onClick={() => { setChallenge(null); setCode(''); setFormError(''); setNotice(''); }} color="fg" fontWeight="600" textDecoration="underline">Back</Link>}
+      >
+        <form onSubmit={submitCode}>
+          <VStack spacing={4} align="stretch">
+            {formError && (
+              <Alert status="error" borderRadius="control" fontSize="sm">
+                <AlertDescription>{formError}</AlertDescription>
+              </Alert>
+            )}
+            {notice && <Text fontSize="sm" color="fg.muted">{notice}</Text>}
+            <FormControl isRequired>
+              <FormLabel>Code</FormLabel>
+              <Input
+                name="code"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                letterSpacing="0.4em"
+                fontSize="xl"
+                value={code}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                autoFocus
+              />
+            </FormControl>
+            <Button type="submit" isLoading={isLoading} isDisabled={code.length !== 6} w="100%" mt={2}>Log in</Button>
+            <Link as="button" type="button" onClick={sendNewCode} fontSize="sm" color="fg.muted" _hover={{ color: 'fg' }}>
+              Send a new code
+            </Link>
+          </VStack>
+        </form>
+      </AuthLayout>
+    );
+  }
 
   return (
     <AuthLayout

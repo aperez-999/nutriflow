@@ -28,6 +28,7 @@ import PageBand from '../components/Global/PageBand';
 import useAppearance from '../theme/useAppearance';
 import { isGuideHidden, setGuideHidden } from '../components/Dashboard/utils/onboarding';
 import YourData from '../components/Settings/YourData';
+import TwoStep from '../components/Settings/TwoStep';
 import YourCoach from '../components/Settings/YourCoach';
 import ProfilePhoto from '../components/Settings/ProfilePhoto';
 import { forgetAccountOnDevice } from '../components/Auth/rememberedUser';
@@ -327,8 +328,8 @@ function Settings() {
             )}
             <FormControl isRequired>
               <FormLabel>New password</FormLabel>
-              <PasswordInput autoComplete="new-password" minLength={8} value={passwordForm.newPassword} onChange={(e) => handlePasswordChange('newPassword', e.target.value)} />
-              <FormHelperText color="fg.muted">At least 8 characters.</FormHelperText>
+              <PasswordInput autoComplete="new-password" minLength={10} value={passwordForm.newPassword} onChange={(e) => handlePasswordChange('newPassword', e.target.value)} />
+              <FormHelperText color="fg.muted">At least 10 characters.</FormHelperText>
             </FormControl>
             <FormControl isRequired isInvalid={passwordMismatch}>
               <FormLabel>Confirm new password</FormLabel>
@@ -342,6 +343,12 @@ function Settings() {
             </Box>
           </VStack>
         </SettingsSection>
+
+        {hasPassword && (
+          <SettingsSection title="Two-step sign-in" description="After your password, a code we email you.">
+            <TwoStep account={account} toast={toast} onSaved={(saved) => updateUser({ ...user, user: saved })} />
+          </SettingsSection>
+        )}
 
         <SettingsSection id="data" title="Your data" description="It is yours: take a copy, or delete it all.">
           <YourData

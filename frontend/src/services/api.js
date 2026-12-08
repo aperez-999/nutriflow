@@ -164,6 +164,52 @@ export const resendVerification = async () => {
 };
 
 /** Signs out every other browser and phone; this one stays signed in. */
+// Two-step sign-in: the emailed code after a right password, and turning it on or off.
+export const verifyLoginCode = async ({ challenge, code }) => {
+  try {
+    const response = await axios.post('/api/auth/login/code', { challenge, code });
+    return response.data;
+  } catch (error) {
+    throw error.response?.data || { message: 'That code didn’t work. Try again.' };
+  }
+};
+
+export const resendLoginCode = async (challenge) => {
+  try {
+    const response = await axios.post('/api/auth/login/code/resend', { challenge });
+    return response.data;
+  } catch (error) {
+    throw error.response?.data || { message: 'Unable to send a new code right now' };
+  }
+};
+
+export const startTwoFactor = async () => {
+  try {
+    const response = await axios.post('/api/auth/me/two-factor/start');
+    return response.data;
+  } catch (error) {
+    throw error.response?.data || { message: 'Unable to send a code right now' };
+  }
+};
+
+export const enableTwoFactor = async (code) => {
+  try {
+    const response = await axios.post('/api/auth/me/two-factor', { code });
+    return response.data;
+  } catch (error) {
+    throw error.response?.data || { message: 'That code didn’t work. Try again.' };
+  }
+};
+
+export const disableTwoFactor = async (password) => {
+  try {
+    const response = await axios.delete('/api/auth/me/two-factor', { data: { password } });
+    return response.data;
+  } catch (error) {
+    throw error.response?.data || { message: 'Unable to turn it off right now' };
+  }
+};
+
 export const signOutEverywhere = async () => {
   try {
     const response = await axios.post('/api/auth/me/sessions/revoke');
