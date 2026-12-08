@@ -44,7 +44,11 @@ const dietSchema = new mongoose.Schema({
     sodium: { type: Number, min: 0 },
     notes: {
         type: String
-    }
+    },
+    // How much was eaten, when known: its weight in grams (millilitres for a drink, with
+    // unit 'ml'), so the amount can be changed later and the numbers follow.
+    grams: { type: Number, min: 0, max: 5000 },
+    unit: { type: String, enum: ['g', 'ml'] }
 }, {
   timestamps: true
 });

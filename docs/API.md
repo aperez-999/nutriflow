@@ -9,8 +9,10 @@ session is over (expired, or ended by a password change); sign in again.
 
 | Route | |
 | --- | --- |
-| `POST /auth/register` | `{ username, email, password, invite? }`. Passwords need 8 characters. Sends a confirmation email when email is set up |
-| `POST /auth/login` | `{ email, password }` → `{ user, token }` |
+| `POST /auth/register` | `{ username, email, password, invite? }`. Passwords need 10 characters and can’t be a well-known one or built from the name or email. Sends a confirmation email when email is set up |
+| `POST /auth/login` | `{ email, password }` → `{ user, token }`, or with two-step sign-in on, `{ twoFactor: true, challenge, email }` and a code is emailed |
+| `POST /auth/login/code` | `{ challenge, code }` → `{ user, token }`. A code lasts 10 minutes and allows 5 tries |
+| `POST /auth/login/code/resend` | `{ challenge }` → emails a new code |
 | `POST /auth/google` | `{ credential }` (a Google ID token). Signs in a known Google account, or links an account with the same Google-verified email. For a Google account with no account yet, answers `{ needsSignUp, signUp: { token, email, name } }` and makes nothing |
 | `POST /auth/google/register` | `{ signUpToken, username, invite? }`: makes the account a Google sign-in asked for (the token lasts 15 minutes) |
 | `POST /auth/logout` | Ends the session cookie |
@@ -25,6 +27,9 @@ session is over (expired, or ended by a password change); sign in again.
 | `GET /auth/me` | The account, so other devices pick up changes |
 | `PUT /auth/me` | `{ username, email, preferences? }`. A new email has to be confirmed again |
 | `PUT /auth/me/password` | `{ currentPassword, newPassword }` → `{ token }`. Every other session ends; this one continues with the new token. Accounts made with Google set their first password without `currentPassword` |
+| `POST /auth/me/two-factor/start` | Emails a code to turn two-step sign-in on (needs a password and a confirmed email) |
+| `POST /auth/me/two-factor` | `{ code }` → turns it on → `{ user }` |
+| `DELETE /auth/me/two-factor` | `{ password }` → turns it off → `{ user }` |
 | `POST /auth/me/sessions/revoke` | Signs out every other session → `{ token }` for this one |
 | `POST /auth/me/verify-email` | Sends the confirmation link again |
 | `PUT /auth/me/goals` | `dailyCalories`, `dailyProtein`, `weeklyWorkouts`, and optionally `dailyCarbs`, `dailyFats` (grams; `null` clears), `fuelFollowsVerdict`, `pushCarbBoost`, `recoveryCarbCut`. Fields left out keep their values |
@@ -42,8 +47,8 @@ session is over (expired, or ended by a password change); sign in again.
 
 | Route | |
 | --- | --- |
-| `GET` · `POST /diets`, `PUT` · `DELETE /diets/:id` | Meals: `foodName`, `mealType`, `calories`, `protein`, `carbs`, `fats`, and optionally `fiber`, `sugar` (g) and `sodium` (mg) |
-| `GET` · `POST /workouts`, `PUT` · `DELETE /workouts/:id` | Workouts |
+| `GET` · `POST /diets`, `PUT` · `DELETE /diets/:id` | Meals: `foodName`, `mealType`, `calories`, `protein`, `carbs`, `fats`, and optionally `fiber`, `sugar` (g), `sodium` (mg), and `grams` with `unit` (`g` or `ml`) for how much was eaten |
+| `GET` · `POST /workouts`, `PUT` · `DELETE /workouts/:id` | Workouts. Optional `activity` (what it was, e.g. `Push`, `Treadmill`), `speedKmh` (0–30) and `inclinePercent` (0–20); `null` clears speed and incline |
 | `GET /checkins?limit=30`, `PUT /checkins/:dayKey` | Morning check-ins, one per `YYYY-MM-DD`: sleep, energy and soreness (1 to 5), water, and optionally `soreAreas` (legs, back, chest, shoulders, arms, core) and `minutesAvailable` (0 is a rest day) |
 | `GET /weights`, `PUT` · `DELETE /weights/:dayKey` | Weigh-ins, one per day |
 | `GET /weights/energy?timeZone=...` | The weekly check-in: what you burn, worked out from four weeks of weigh-ins and full days of food, and a calorie target for your goal. Says what it still needs while it's learning |
@@ -56,6 +61,7 @@ session is over (expired, or ended by a password change); sign in again.
 | `GET /food/barcode/:code` | A packaged food by its 8 to 14 digit barcode, from Open Food Facts or USDA branded foods, per 100 g and per serving. `404` when neither knows it |
 | `POST /food/estimate` | (signed in) `{ description }` → the meal described in words, as foods with their numbers. Counts toward a daily allowance |
 | `POST /food/estimate-photo` | (signed in) `{ photo, note? }` → the meal in a photo (base64 JPEG, under about 650 KB; not stored), as foods with their numbers. Shares the estimate allowance |
+| `POST /workouts/estimate` | (signed in) Reads a described workout (`description`) into `workoutName`, `type`, `duration`, `intensity` and `met`; `caloriesBurned` is active calories, (MET − 1) × weight × hours. Shares the daily estimate allowance |
 | `GET /exercise/search?query=...` | API Ninjas |
 | `GET /exercises` | (signed in) The exercise library with muscle maps and cues. Filters: `muscleGroup`, `equipment`, `difficulty`, `q` |
 

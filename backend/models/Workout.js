@@ -31,6 +31,23 @@ const workoutSchema = new mongoose.Schema({
     type: String,
     enum: ['Low', 'Medium', 'High']
   },
+  // What it was, when picked from a list: a lifting day ("Push") or a machine ("Treadmill").
+  activity: {
+    type: String,
+    trim: true,
+    maxlength: 40
+  },
+  // For the treadmill, runs and walks.
+  speedKmh: {
+    type: Number,
+    min: 0,
+    max: 30
+  },
+  inclinePercent: {
+    type: Number,
+    min: 0,
+    max: 20
+  },
   equipment: {
     type: String
   },

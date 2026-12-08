@@ -57,11 +57,14 @@ describe('the coach brief', () => {
     assert.match(brief, /slept 7\.5 h, energy 3\/5, soreness 2\/5, measured: HRV 22% under their usual, resting heart rate 7 bpm above usual\./);
     assert.match(brief, /Targets: 2,064 kcal, 160 g protein, 192 g carbs \(34 g fewer carbs because of the verdict\), 73 g fat\./);
     assert.match(brief, /Eaten so far \(3 entries\): 1,240 kcal, 78 g protein/);
-    assert.match(brief, /Left for today: 824 kcal, 82 g protein\./);
+    assert.match(brief, /Left for today: 824 kcal, 82 g protein, \d+ g carbs, \d+ g fat\./);
+    assert.match(brief, /Foods today: /);
     assert.match(brief, /Trained today: Run 45 min \(high\)\./);
     assert.match(brief, /2 workouts \(1 cardio, 1 strength\), 105 min, 1 hard\. Their goal is 4 a week\./);
     // Per day, not per entry: (2000 + 2400) / 2.
     assert.match(brief, /Food logged on 2 of the previous 7 days, about 2,200 kcal and 135 g protein on those days\./);
+    assert.match(brief, /By day: 2026-10-27 2,000 kcal \/ 120 g P; 2026-10-25 2,400 kcal \/ 150 g P\./);
+    assert.match(brief, /Latest sessions: 2026-10-28 Run 45 min high, 0 kcal; 2026-10-26 Strength 60 min medium/);
   });
 
   it('says what is missing instead of making it up', () => {

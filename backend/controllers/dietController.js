@@ -101,6 +101,15 @@ function buildDietInput(body, { partial = false } = {}) {
     next.notes = notes || undefined;
   }
 
+  if (body.grams !== undefined && body.grams !== null && body.grams !== '') {
+    const grams = parseNumber(body.grams);
+    if (grams === null || grams <= 0 || grams > 5000) {
+      throw new Error('Please provide an amount between 0 and 5000 g');
+    }
+    next.grams = Math.round(grams * 10) / 10;
+    next.unit = body.unit === 'ml' ? 'ml' : 'g';
+  }
+
   return next;
 }
 

@@ -7,6 +7,8 @@ import {
     updateWorkout, 
     deleteWorkout 
 } from '../controllers/workoutController.js';
+import { estimateWorkout } from '../controllers/workoutEstimateController.js';
+import { aiBurstLimiter, dailyAllowance } from '../middleware/rateLimits.js';
 
 const router = express.Router();
 
@@ -21,6 +23,9 @@ const validateRequest = (req, res, next) => {
 
 // Protect all routes
 router.use(protect);
+
+// An AI estimate shares the meal estimates' daily allowance: either way it is one estimate.
+router.post('/estimate', aiBurstLimiter, dailyAllowance('estimate'), estimateWorkout);
 
 // Routes
 router.route('/')

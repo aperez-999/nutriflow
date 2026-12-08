@@ -110,7 +110,7 @@ export async function runHeadCoachAgent({ message, context = {}, history = [] })
   }
 
   try {
-    const { content: rawContent, provider: usedProvider } = await generateChatCompletion(messages, { temperature: 0.7 });
+    const { content: rawContent, provider: usedProvider } = await generateChatCompletion(messages, { temperature: isPlanRequest ? 0.7 : 0.4 });
     let content = rawContent;
 
     if (isPlanRequest && (!content.includes('[') || /^\s*\[\s*\]\s*$/.test(content))) {

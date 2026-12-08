@@ -90,7 +90,7 @@ export const aiBurstLimiter = limit('ai', { windowMs: MINUTE, max: 20 });
 /** What each account may ask the AI for in a day. A subscription would raise these. */
 export const DAILY_ALLOWANCE = {
   coach: { limit: 30, noun: 'coach messages' },
-  estimate: { limit: 15, noun: 'meal estimates' },
+  estimate: { limit: 15, noun: 'estimates' },
 };
 
 /**

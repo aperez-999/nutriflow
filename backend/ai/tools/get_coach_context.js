@@ -124,7 +124,18 @@ export function describeCoachContext({ user, diets = [], workouts = [], checkIns
   if (mealsToday.length) {
     const eaten = { calories: sum(mealsToday, 'calories'), protein: sum(mealsToday, 'protein'), carbs: sum(mealsToday, 'carbs'), fats: sum(mealsToday, 'fats') };
     lines.push(`- Eaten so far (${mealsToday.length} ${mealsToday.length === 1 ? 'entry' : 'entries'}): ${kcal(eaten.calories)}, ${grams(eaten.protein)} protein, ${grams(eaten.carbs)} carbs, ${grams(eaten.fats)} fat.`);
-    lines.push(`- Left for today: ${kcal(Math.max(0, targets.calories - eaten.calories))}, ${grams(Math.max(0, targets.protein - eaten.protein))} protein.`);
+    const left = (target, value) => Math.max(0, target - value);
+    const over = eaten.calories - targets.calories;
+    lines.push(over > 0
+      ? `- Over today's calories by ${kcal(over)}; protein left ${grams(left(targets.protein, eaten.protein))}.`
+      : `- Left for today: ${kcal(left(targets.calories, eaten.calories))}, ${grams(left(targets.protein, eaten.protein))} protein, ${grams(left(targets.carbs, eaten.carbs))} carbs, ${grams(left(targets.fats, eaten.fats))} fat.`);
+    // What they ate, so "what did I have" and "was that a good lunch" get real answers.
+    const foods = mealsToday
+      .slice()
+      .sort((a, b) => new Date(a.date) - new Date(b.date))
+      .slice(-12)
+      .map((meal) => `${meal.mealType ? `${meal.mealType}: ` : ''}${meal.foodName || 'Food'} (${Math.round(meal.calories)} kcal, ${Math.round(meal.protein || 0)} g P)`);
+    lines.push(`- Foods today: ${foods.join('; ')}.`);
   } else {
     lines.push('- Nothing eaten logged yet today.');
   }
@@ -157,9 +168,22 @@ export function describeCoachContext({ user, diets = [], workouts = [], checkIns
   } else {
     lines.push(`- No workouts logged. Their goal is ${user?.goals?.weeklyWorkouts ?? 5} a week.`);
   }
+  if (week.length) {
+    // The latest sessions by name, for "what did I do last time" and progressing them.
+    const recent = week
+      .slice()
+      .sort((a, b) => new Date(b.date) - new Date(a.date))
+      .slice(0, 5)
+      .map((w) => `${dayKeyIn(w.date, timeZone)} ${w.workoutName || w.type} ${Math.round(w.duration)} min${w.intensity ? ` ${w.intensity.toLowerCase()}` : ''}, ${Math.round(w.caloriesBurned || 0)} kcal`);
+    lines.push(`- Latest sessions: ${recent.join('; ')}.`);
+  }
   if (days.size) {
     const values = [...days.values()];
     lines.push(`- Food logged on ${days.size} of the previous 7 days, about ${kcal(sum(values, 'calories') / days.size)} and ${grams(sum(values, 'protein') / days.size)} protein on those days.`);
+    const byDay = [...days.entries()]
+      .sort(([a], [b]) => (a < b ? 1 : -1))
+      .map(([key, day]) => `${key} ${kcal(day.calories)} / ${grams(day.protein)} P`);
+    lines.push(`- By day: ${byDay.join('; ')}.`);
   } else {
     lines.push('- No food logged on the previous 7 days.');
   }

@@ -117,7 +117,7 @@ function parseWorkoutNumber(value, fieldName) {
   return parsed;
 }
 
-function buildWorkoutInput(body, { partial = false } = {}) {
+export function buildWorkoutInput(body, { partial = false } = {}) {
   const next = {};
 
   if (body.date !== undefined) {
@@ -161,6 +161,23 @@ function buildWorkoutInput(body, { partial = false } = {}) {
   if (body.workoutName !== undefined) {
     const workoutName = String(body.workoutName || '').trim();
     next.workoutName = workoutName || undefined;
+  }
+
+  if (body.activity !== undefined) {
+    const activity = String(body.activity || '').trim().slice(0, 40);
+    next.activity = activity || undefined;
+  }
+
+  // Speed and incline; null clears them.
+  for (const [field, label, max] of [['speedKmh', 'speed', 30], ['inclinePercent', 'incline', 20]]) {
+    if (body[field] === undefined) continue;
+    if (body[field] === null || body[field] === '') {
+      next[field] = null;
+      continue;
+    }
+    const value = parseWorkoutNumber(body[field], label);
+    if (value > max) throw new Error(`Please provide a valid ${label}`);
+    next[field] = value;
   }
 
   if (body.equipment !== undefined) {
