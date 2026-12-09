@@ -180,7 +180,8 @@ export function toFoodResult(food) {
   return {
     fdcId: food.fdcId,
     description: food.description,
-    brandOwner: food.brandOwner || null,
+    // Newer packaged records name the brand only in brandName.
+    brandOwner: food.brandOwner || food.brandName || null,
     ingredients: food.ingredients || null,
     dataType: food.dataType || null,
     nutrition: {
@@ -200,23 +201,108 @@ export function toFoodResult(food) {
   };
 }
 
-/** One USDA search, trimmed to what the apps use (USDA's own answer is far larger). */
-async function searchUsdaFoods(query, dataType) {
-  const data = await searchUsda(query, dataType);
+/**
+ * One USDA search, trimmed to what the apps use (USDA's own answer is far larger). With
+ * `allWords`, only foods with every word searched ("quest bar" is Quest's bars, not every
+ * candy bar), falling back to any word when that finds nothing.
+ */
+async function searchUsdaFoods(query, dataType, { allWords = false } = {}) {
+  let data = await searchUsda(query, dataType, allWords);
+  if (allWords && !(data.foods || []).length) data = await searchUsda(query, dataType, false);
   return { foods: (data.foods || []).map(toFoodResult), totalHits: data.totalHits || 0 };
 }
 
-async function searchUsda(query, dataType) {
+async function searchUsda(query, dataType, requireAllWords = false) {
   const response = await fetch(`https://api.nal.usda.gov/fdc/v1/foods/search?api_key=${encodeURIComponent(process.env.USDA_API_KEY)}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ query, dataType, pageSize: 25 }),
+    body: JSON.stringify({ query, dataType, pageSize: 25, requireAllWords }),
   });
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({}));
     throw new Error(`USDA API error: ${response.status} - ${errorData.error || response.statusText}`);
   }
   return response.json();
+}
+
+// How a food is prepared, which changes what one of it weighs (a cooked breast is lighter).
+const PREPARATION = new Set(['raw', 'cooked', 'boiled', 'baked', 'grilled', 'roasted', 'steamed', 'fried', 'poached', 'scrambled']);
+const stemWord = (word) => (word.length > 3 ? word.replace(/(es|s)$/, '') : word);
+
+/** A food's name as the food it is and how it is prepared, for matching records of one food. */
+function identity(food) {
+  const words = tokenizeSearchText(food.description || '').map(stemWord);
+  return {
+    food: [...new Set(words.filter((word) => !DESCRIPTORS.has(word)))].sort().join(' '),
+    preparation: [...new Set(words.filter((word) => PREPARATION.has(word)))].sort().join(' '),
+  };
+}
+
+/**
+ * Plain foods without household measures borrow them from another record of the same food,
+ * prepared the same way, in the same results: USDA's measured "Bananas, raw" has none, while
+ * "Banana, raw" says what one banana weighs. Only the same food counts ("Rice, white, puffed"
+ * never borrows cooked rice's cup).
+ */
+export function shareMeasures(foods) {
+  const isPlain = (food) => !(food.dataType || '').toLowerCase().includes('branded');
+  const donors = foods.filter((food) => isPlain(food) && food.measures?.length);
+  return foods.map((food) => {
+    if (!isPlain(food) || food.measures?.length) return food;
+    const mine = identity(food);
+    if (!mine.food) return food;
+    const donor = donors.find((other) => {
+      const theirs = identity(other);
+      return theirs.food === mine.food && theirs.preparation === mine.preparation;
+    });
+    return donor ? { ...food, measures: donor.measures } : food;
+  });
+}
+
+/**
+ * Household measures from USDA's full record of a food, which lists what one of it weighs
+ * ("1 egg, whole without shell" = 50.3 g) where the search doesn't. Not the RACC, a label
+ * reference amount rather than something you'd count.
+ */
+export function portionMeasures(details) {
+  const seen = new Set();
+  const measures = [];
+  for (const portion of details?.foodPortions || []) {
+    const unit = String(portion.measureUnit?.name || '').trim().toLowerCase();
+    const amount = Number(portion.amount) || 1;
+    const grams = Number(portion.gramWeight) / amount;
+    if (!unit || /^(racc|undetermined)$/.test(unit) || !(grams > 0) || PLAIN_UNIT.test(unit) || seen.has(unit)) continue;
+    seen.add(unit);
+    measures.push({ label: unit, grams: round1(grams) });
+  }
+  return measures.slice(0, 5);
+}
+
+/**
+ * USDA's measured foods (Foundation) shown without measures get them from their full record.
+ * That record is slow to fetch, so the search waits for it only a moment: one that arrives
+ * later is still kept, for the next search.
+ */
+async function withWholeMeasures(foods, waitMs = 2500) {
+  return Promise.all(foods.map(async (food) => {
+    if (food.measures?.length || !(food.dataType || '').toLowerCase().includes('foundation')) return food;
+    const lookup = cached(`usda:portions:${food.fdcId}`, 30, () => foodPortionsFromUsda(food.fdcId))
+      .catch((error) => {
+        console.error('Food portions error:', error.message);
+        return null;
+      });
+    const measures = await Promise.race([lookup, new Promise((resolve) => setTimeout(resolve, waitMs, null))]);
+    return measures?.length ? { ...food, measures } : food;
+  }));
+}
+
+async function foodPortionsFromUsda(fdcId) {
+  const response = await fetch(`https://api.nal.usda.gov/fdc/v1/food/${encodeURIComponent(fdcId)}?api_key=${encodeURIComponent(process.env.USDA_API_KEY)}`, {
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!response.ok) throw new Error(`USDA answered ${response.status}`);
+  // An empty list is kept too, so a food without measures isn't asked for again each search.
+  return portionMeasures(await response.json());
 }
 
 /**
@@ -292,7 +378,8 @@ export const searchFood = async (req, res) => {
     const words = queryTokens.join(' ');
     const [generic, branded] = await Promise.allSettled([
       cached(`usda:v2:plain:${words}`, 30, () => searchUsdaFoods(query, ['Foundation', 'SR Legacy', 'Survey (FNDDS)'])),
-      cached(`usda:v2:branded:${words}`, 30, () => searchUsdaFoods(query, ['Branded'])),
+      // Packaged foods by every word: USDA otherwise matches any one of them.
+      cached(`usda:v4:branded:${words}`, 30, () => searchUsdaFoods(query, ['Branded'], { allWords: true })),
     ]);
     if (generic.status === 'rejected' && branded.status === 'rejected') throw generic.reason;
     const halves = [generic, branded].filter((result) => result.status === 'fulfilled').map((result) => result.value);
@@ -300,10 +387,11 @@ export const searchFood = async (req, res) => {
     const totalHits = halves.reduce((sum, half) => sum + half.totalHits, 0);
 
     // No calories means an incomplete entry; over 900 per 100 g (pure fat) is a typo.
-    const validFoods = distinctFoods(transformedFoods.filter((food) => food.nutrition.calories > 0 && food.nutrition.calories <= 900));
+    const validFoods = shareMeasures(distinctFoods(transformedFoods.filter((food) => food.nutrition.calories > 0 && food.nutrition.calories <= 900)));
+    const ordered = orderFoodResults(validFoods, query, await pickCounts(validFoods));
 
     res.status(200).json({
-      foods: orderFoodResults(validFoods, query, await pickCounts(validFoods)),
+      foods: await withWholeMeasures(ordered),
       totalResults: totalHits,
     });
 

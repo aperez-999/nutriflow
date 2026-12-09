@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { distinctFoods, householdMeasures, orderFoodResults, toFoodResult } from '../controllers/foodController.js';
+import { distinctFoods, householdMeasures, orderFoodResults, portionMeasures, shareMeasures, toFoodResult } from '../controllers/foodController.js';
 
 const food = (description, dataType, extra = {}) => ({
   description,
@@ -87,5 +87,31 @@ describe('the order of search results', () => {
     const foods = [food(1, 'Chicken, broilers or fryers, breast, meat only, raw'), food(2, 'Chicken breast, baked, skin not eaten', 'Survey (FNDDS)'), food(3, 'Chicken breast tenders, breaded')];
     assert.equal(orderFoodResults(foods, 'chicken breast', { 3: 1, 2: 7 })[0].fdcId, 2);
     assert.equal(orderFoodResults(foods, 'chicken breast', { 3: 1, 2: 7 })[1].fdcId, 3);
+  });
+
+  it('lends household measures between records of the same food, prepared the same way', () => {
+    const food = (fdcId, description, measures = []) => ({ fdcId, description, dataType: 'SR Legacy', measures, nutrition: { calories: 100 } });
+    const medium = [{ label: 'medium', grams: 118 }];
+    const shared = shareMeasures([
+      food(1, 'Bananas, raw'),
+      food(2, 'Banana, raw', medium),
+      food(3, 'Rice, white, puffed'),
+      food(4, 'Rice, white, cooked', [{ label: 'cup', grams: 158 }]),
+      food(5, 'Chicken breast, raw'),
+      food(6, 'Chicken breast, roasted', [{ label: 'breast', grams: 140 }]),
+    ]);
+    assert.deepEqual(shared[0].measures, medium, 'one banana, from the record that weighs one');
+    assert.deepEqual(shared[2].measures, [], 'puffed rice is another food');
+    assert.deepEqual(shared[4].measures, [], 'a roasted breast weighs less than a raw one');
+  });
+
+  it("reads what one of a food weighs from USDA's full record", () => {
+    assert.deepEqual(portionMeasures({ foodPortions: [
+      { amount: 1, modifier: 'whole without shell', measureUnit: { name: 'egg' }, gramWeight: 50.3 },
+      { amount: 1, measureUnit: { name: 'RACC' }, gramWeight: 50 },
+      { amount: 2, measureUnit: { name: 'slice' }, gramWeight: 56 },
+      { amount: 1, measureUnit: { name: 'oz' }, gramWeight: 28.35 },
+    ] }), [{ label: 'egg', grams: 50.3 }, { label: 'slice', grams: 28 }]);
+    assert.deepEqual(portionMeasures({}), []);
   });
 });
