@@ -20,6 +20,14 @@ describe('saved meals', () => {
     assert.equal(readSavedMeals({ savedMeals: [{ id: 'x', name: 'Lunch', items: [oats] }] }).savedMeals[0]._id, undefined);
   });
 
+  it('keep a batch\'s cooked weight, and turn away an impossible one', () => {
+    const batch = readSavedMeals({ savedMeals: [{ name: 'Chili', items: [oats], cookedGrams: 2150.04 }] });
+    assert.equal(batch.savedMeals[0].cookedGrams, 2150);
+    assert.equal(readSavedMeals({ savedMeals: [{ name: 'Lunch', items: [oats] }] }).savedMeals[0].cookedGrams, undefined);
+    assert.ok(readSavedMeals({ savedMeals: [{ name: 'Chili', items: [oats], cookedGrams: 0 }] }).error);
+    assert.ok(readSavedMeals({ savedMeals: [{ name: 'Chili', items: [oats], cookedGrams: 90000 }] }).error);
+  });
+
   it('turn away a missing name, no foods, impossible numbers or too many', () => {
     assert.ok(readSavedMeals({}).error);
     assert.ok(readSavedMeals({ savedMeals: [{ name: '', items: [oats] }] }).error);

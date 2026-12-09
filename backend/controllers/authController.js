@@ -60,6 +60,7 @@ function buildUserPayload(user) {
         name, calories, protein, carbs, fats,
         ...(fiber != null && { fiber }), ...(sugar != null && { sugar }), ...(sodium != null && { sodium }),
       })),
+      ...(meal.cookedGrams && { cookedGrams: meal.cookedGrams }),
     })),
     about: {
       goal: user.about?.goal ?? null,
@@ -765,8 +766,13 @@ export function readSavedMeals(body) {
       }
       items.push({ name: food, calories, protein, carbs, fats, ...extras });
     }
+    let cookedGrams;
+    if (meal?.cookedGrams != null) {
+      cookedGrams = savedNumber(meal.cookedGrams, 20000);
+      if (!cookedGrams) return { error: 'The cooked weight of a batch is 1 to 20,000 g.' };
+    }
     const id = typeof meal?.id === 'string' && mongoose.isValidObjectId(meal.id) ? meal.id : undefined;
-    savedMeals.push({ ...(id && { _id: id }), name, items });
+    savedMeals.push({ ...(id && { _id: id }), name, items, ...(cookedGrams && { cookedGrams }) });
   }
   return { savedMeals };
 }

@@ -22,6 +22,9 @@ const savedFoodSchema = new mongoose.Schema({
 const savedMealSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true, maxlength: 40 },
   items: { type: [savedFoodSchema], default: [] },
+  // A batch cooked at once: what the whole pot weighed cooked, in grams, so a share of it
+  // can be logged by weight.
+  cookedGrams: { type: Number, min: 1, max: 20000 },
 });
 
 const userSchema = new mongoose.Schema({
