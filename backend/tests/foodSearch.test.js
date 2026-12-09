@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { householdMeasures, orderFoodResults, toFoodResult } from '../controllers/foodController.js';
+import { distinctFoods, householdMeasures, orderFoodResults, toFoodResult } from '../controllers/foodController.js';
 
 const food = (description, dataType, extra = {}) => ({
   description,
@@ -65,5 +65,27 @@ describe('the order of search results', () => {
     ], 'quest protein bar');
     assert.equal(ordered[0].description, 'QUEST BAR, CHOCOLATE CHIP');
     assert.equal(ordered[1].description, 'Nutrition bar (protein)', '"protein" names a food, not a brand');
+  });
+
+  it('finds calories on records that only have the Atwater figures, and fixes typos', () => {
+    const chicken = toFoodResult({ fdcId: 3, description: 'Chicken, breast, boneless, skinless, raw', dataType: 'Foundation',
+      foodNutrients: [{ nutrientId: 2047, value: 113 }, { nutrientId: 1003, value: 22.5 }, { nutrientId: 1005, value: 0 }, { nutrientId: 1004, value: 1.93 }] });
+    assert.equal(chicken.nutrition.calories, 113, 'Foundation foods were dropped as 0 kcal');
+    const typo = toFoodResult({ fdcId: 4, description: 'RICE', dataType: 'Branded',
+      foodNutrients: [{ nutrientId: 1008, value: 13 }, { nutrientId: 1003, value: 2.7 }, { nutrientId: 1005, value: 28 }, { nutrientId: 1085, value: 0.3 }] });
+    assert.equal(typo.nutrition.fats, 0.3, 'Total fat (NLEA) when there is no Total lipid');
+    assert.ok(Math.abs(typo.nutrition.calories - 125) < 5, `calories from the macros, got ${typo.nutrition.calories}`);
+  });
+
+  it('shows each food once', () => {
+    const food = (fdcId, description, calories) => ({ fdcId, description, brandOwner: 'Kirkland', nutrition: { calories } });
+    assert.deepEqual(distinctFoods([food(1, 'CHICKEN BREAST', 120), food(2, 'Chicken breast ', 120), food(3, 'CHICKEN BREAST', 165)]).map((f) => f.fdcId), [1, 3]);
+  });
+
+  it('puts the foods people log most first', () => {
+    const food = (fdcId, description, dataType = 'SR Legacy') => ({ fdcId, description, dataType, nutrition: { calories: 160, protein: 30 } });
+    const foods = [food(1, 'Chicken, broilers or fryers, breast, meat only, raw'), food(2, 'Chicken breast, baked, skin not eaten', 'Survey (FNDDS)'), food(3, 'Chicken breast tenders, breaded')];
+    assert.equal(orderFoodResults(foods, 'chicken breast', { 3: 1, 2: 7 })[0].fdcId, 2);
+    assert.equal(orderFoodResults(foods, 'chicken breast', { 3: 1, 2: 7 })[1].fdcId, 3);
   });
 });

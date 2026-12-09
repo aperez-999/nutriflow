@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { chooseCalories, foodFromOpenFoodFacts, foodFromUsda, normalizeBarcode, usdaBarcodeQuery } from '../controllers/barcodeController.js';
+import { asPrinted, chooseCalories, combineSources, foodFromOpenFoodFacts, foodFromUsda, normalizeBarcode, usdaBarcodeQuery } from '../controllers/barcodeController.js';
 
 describe('barcode lookup', () => {
   it('accepts 8 to 14 digits only', () => {
@@ -127,5 +127,62 @@ describe('Barcode calories, read the way a label is', () => {
   it('keeps a figure that agrees, and anything when there are no macros', () => {
     assert.equal(chooseCalories({ candidates: [250, 900 / 4.184], protein: 10, carbs: 48, fat: 1.5 }), 250);
     assert.equal(chooseCalories({ candidates: [42] }), 42);
+  });
+
+  it('shows the serving line the label prints, when it agrees with the per-100 g figures', () => {
+    const bar = foodFromOpenFoodFacts({
+      product_name: 'Protein bar',
+      serving_quantity: 60,
+      nutriments: {
+        'energy-kcal_100g': 346.7, proteins_100g: 33.3, carbohydrates_100g: 36.7, fat_100g: 11.7,
+        'energy-kcal_serving': 210, proteins_serving: 20, carbohydrates_serving: 22, fat_serving: 7,
+      },
+    }, '012345678905');
+    assert.equal(bar.serving.nutrition.calories, 210, 'as printed, not 208');
+    assert.equal(bar.serving.nutrition.protein, 20);
+
+    // A serving line from another product size is ignored: the per-100 g figures stand.
+    const wrong = foodFromOpenFoodFacts({
+      product_name: 'Protein bar',
+      serving_quantity: 60,
+      nutriments: { 'energy-kcal_100g': 346.7, proteins_100g: 33.3, carbohydrates_100g: 36.7, fat_100g: 11.7, 'energy-kcal_serving': 380, proteins_serving: 36, carbohydrates_serving: 40, fat_serving: 13 },
+    }, '012345678905');
+    assert.equal(wrong.serving.nutrition.calories, 208);
+  });
+
+  it('rounds a worked-out serving the way a US label does', () => {
+    assert.deepEqual(asPrinted({ calories: 208.2, protein: 19.98, carbs: 22.02, fats: 7.02, fiber: 0.3, sugar: 1.6, sodium: 147 }),
+      { calories: 210, protein: 20, carbs: 22, fats: 7, fiber: 0, sugar: 2, sodium: 150 });
+    assert.deepEqual(asPrinted({ calories: 42, protein: 0.2, carbs: 10.6, fats: 2.3 }),
+      { calories: 40, protein: 0, carbs: 11, fats: 2.5 });
+  });
+
+  describe('both databases together', () => {
+    const per100 = (calories, protein, carbs, fats) => ({ calories, protein, carbs, fats });
+    const off = (n, extra = {}) => ({ name: 'Bar', source: 'Open Food Facts', unit: 'g', per100: n, serving: null, fromMacros: false, ...extra });
+    const usda = (n, extra = {}) => ({ name: 'BAR', source: 'USDA', unit: 'g', per100: n, serving: { label: '1 bar (60 g)', amount: 60, nutrition: n }, fromMacros: false, ...extra });
+
+    it('says when they agree, and keeps the one with a serving', () => {
+      const food = combineSources(off(per100(347, 33, 37, 12)), usda(per100(350, 33.3, 36.7, 11.7)));
+      assert.equal(food.check, 'agree');
+      assert.equal(food.source, 'USDA');
+      assert.equal(food.name, 'Bar', "Open Food Facts' name");
+      assert.equal('fromMacros' in food, false, 'internal only');
+    });
+
+    it('trusts the one whose calories fit its macros when they disagree', () => {
+      // A crowd-sourced record with a serving's calories typed in as per 100 g.
+      const food = combineSources(off(per100(210, 33, 37, 12)), usda(per100(350, 33.3, 36.7, 11.7)));
+      assert.equal(food.check, 'differ');
+      assert.equal(food.source, 'USDA');
+      const other = combineSources(off(per100(347, 33, 37, 12)), usda(per100(520, 10, 20, 5)));
+      assert.equal(other.source, 'Open Food Facts');
+    });
+
+    it('marks a lone record whose calories came from its macros', () => {
+      assert.equal(combineSources(off(per100(347, 33, 37, 12)), null).check, 'single');
+      assert.equal(combineSources(null, usda(per100(350, 33, 37, 12), { fromMacros: true })).check, 'macros');
+      assert.equal(combineSources(null, null), null);
+    });
   });
 });

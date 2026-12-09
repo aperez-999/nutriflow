@@ -1,4 +1,6 @@
 import { cached } from '../utils/lookupCache.js';
+import { readCalories } from './barcodeController.js';
+import FoodPick from '../models/FoodPick.js';
 
 
 const FOOD_STOP_WORDS = new Set(['and', '&', 'with', 'the', 'a', 'an', 'of']);
@@ -20,7 +22,8 @@ function tokenizeSearchText(text = '') {
 
 // Words that describe how a food is prepared, not a different food.
 const DESCRIPTORS = new Set(['raw', 'cooked', 'plain', 'whole', 'fresh', 'nfs', 'regular', 'prepared', 'boiled', 'baked',
-  'grilled', 'roasted', 'steamed', 'no', 'added', 'fat', 'salt', 'skin', 'not', 'eaten', 'without', 'unsalted', 'large', 'medium', 'small']);
+  'grilled', 'roasted', 'steamed', 'no', 'added', 'fat', 'salt', 'skin', 'not', 'eaten', 'without', 'unsalted', 'large', 'medium', 'small',
+  'boneless', 'skinless', 'meat', 'only', 'uncooked', 'unprepared', 'grade']);
 
 /**
  * How well a food matches the search. USDA names plain foods "Rice, white, cooked" and
@@ -32,21 +35,31 @@ export function rankFoodResult(food, query) {
   const description = (food.description || '').toLowerCase();
   const haystack = `${description} ${(food.brandOwner || '').toLowerCase()} ${(food.ingredients || '').toLowerCase()}`;
   const tokens = tokenizeSearchText(query);
-  const sameWords = (a, b) => a.length === b.length && a.every((word) => b.includes(word));
+  // "eggs" and "egg" are the same word here.
+  const stem = (word) => (word.length > 3 ? word.replace(/(es|s)$/, '') : word);
+  const sameWords = (a, b) => a.length === b.length && a.every((word) => b.some((other) => stem(other) === stem(word)));
   const segments = description.split(',').map((part) => tokenizeSearchText(part));
+  // The name without USDA's commas, so "Chicken, breast, raw" reads like "Chicken breast, raw".
+  const plainName = segments.flat().join(' ');
+  const plainQuery = tokens.join(' ');
 
   let score = 0;
   if (description === normalizedQuery) score += 120;
   if (segments.some((part) => sameWords(part, tokens)) || sameWords(segments.slice(0, 2).flat(), tokens)) score += 45;
-  if (description.startsWith(normalizedQuery)) score += 40;
-  if (description.includes(normalizedQuery)) score += 25;
+  if (description.startsWith(normalizedQuery) || plainName.startsWith(plainQuery)) score += 40;
+  if (description.includes(normalizedQuery) || plainName.includes(plainQuery)) score += 25;
 
   const matchedTokens = tokens.filter((token) => haystack.includes(token)).length;
   score += matchedTokens * 18;
   if (tokens.length > 1 && matchedTokens === tokens.length) score += 40;
 
+  // Words in the name that aren't the search or a way of preparing it.
+  const extraWords = segments.flat().filter((word) => !DESCRIPTORS.has(word) && !tokens.some((token) => word.startsWith(token))).length;
   const dataType = (food.dataType || '').toLowerCase();
-  if (dataType.includes('foundation')) score += 18;
+  // Foundation foods are USDA's measured staples ("Chicken, breast, boneless, skinless, raw"):
+  // the plain food most people mean, when the name is the food and nothing else ("Rice,
+  // white, puffed" is another food).
+  if (dataType.includes('foundation')) score += extraWords === 0 ? 24 : 12;
   else if (dataType.includes('survey')) score += 14;
   else if (dataType.includes('legacy')) score += 12;
   else if (dataType.includes('branded')) score += 8;
@@ -55,8 +68,7 @@ export function rankFoodResult(food, query) {
   if (food.nutrition?.calories > 0) score += 8;
 
   // The plainer match first: "Banana, raw" before "Banana split".
-  const extraWords = segments.flat().filter((word) => !DESCRIPTORS.has(word) && !tokens.some((token) => word.startsWith(token))).length;
-  score -= Math.min(extraWords, 6) * 3;
+  score -= Math.min(extraWords, 6) * 5;
   // A food with cups, slices or pieces is easier to log, and the common ones have the most.
   score += Math.min(food.measures?.length || 0, 5) * 1.5;
 
@@ -68,7 +80,7 @@ export function rankFoodResult(food, query) {
  * that brand first. Otherwise plain foods come first (up to five), then packaged ones: a
  * packaged food called just "BANANA" is usually a flavor or a mix, not a banana.
  */
-export function orderFoodResults(foods, query) {
+export function orderFoodResults(foods, query, picks = {}) {
   const tokens = tokenizeSearchText(query);
   const ranked = foods
     .map((food) => ({ ...food, matchScore: rankFoodResult(food, query) }))
@@ -80,9 +92,13 @@ export function orderFoodResults(foods, query) {
   const brandWords = tokens.filter((token) => token.length > 2 && !plainNames.includes(token));
   const fromNamedBrand = ranked.filter((food) => isBranded(food) && brandWords.some((token) => (food.brandOwner || '').toLowerCase().includes(token)));
   const rest = ranked.filter((food) => !fromNamedBrand.includes(food));
-  const plain = rest.filter((food) => !isBranded(food));
-  const packaged = rest.filter(isBranded);
-  return [...fromNamedBrand, ...plain.slice(0, 5), ...packaged, ...plain.slice(5)].slice(0, 8);
+  // The ones people log most for this kind of search lead the rest, most picked first.
+  const picked = (food) => picks[String(food.fdcId)] || 0;
+  const popular = rest.filter((food) => picked(food) > 0).sort((a, b) => picked(b) - picked(a));
+  const others = rest.filter((food) => !popular.includes(food));
+  const plain = others.filter((food) => !isBranded(food));
+  const packaged = others.filter(isBranded);
+  return [...fromNamedBrand, ...popular, ...plain.slice(0, 5), ...packaged, ...plain.slice(5)].slice(0, 8);
 }
 
 function buildFallbackFoods(query) {
@@ -139,10 +155,23 @@ export function householdMeasures(food) {
 /** A USDA search result as the clients use it: nutrition per 100 g (or ml), plus serving and measures. */
 export function toFoodResult(food) {
   const nutrients = food.foodNutrients || [];
-  const getNutrient = (nutrientId) => {
-    const nutrient = nutrients.find((n) => n.nutrientId === nutrientId);
-    return nutrient ? Math.round(nutrient.value * 100) / 100 : 0;
+  const found = (nutrientId) => {
+    const value = Number(nutrients.find((n) => n.nutrientId === nutrientId)?.value);
+    return Number.isFinite(value) ? Math.round(value * 100) / 100 : undefined;
   };
+  const getNutrient = (nutrientId) => found(nutrientId) ?? 0;
+  // Fat is "Total lipid" on most records and "Total fat (NLEA)" on some newer ones.
+  const fats = found(1004) ?? found(1085) ?? 0;
+  // Calories: newer USDA records (Foundation) often have no plain kcal (1008), only the
+  // Atwater ones (2047, 2048); and a figure that doesn't fit the macros is a typo. The same
+  // check as a barcode's (readCalories) picks the one to trust.
+  const calories = readCalories({
+    candidates: [found(1008), found(2047), found(2048)],
+    protein: getNutrient(1003),
+    carbs: getNutrient(1005),
+    fat: fats,
+    fiber: getNutrient(1079),
+  }).calories ?? 0;
   // Servings only count in grams or millilitres (some labels say "45 IU").
   const servingUnit = String(food.servingSizeUnit || 'g').trim().toLowerCase();
   const hasServing = ['g', 'grm', 'gm', 'ml', 'mlt'].includes(servingUnit) && Number(food.servingSize) > 0;
@@ -155,10 +184,10 @@ export function toFoodResult(food) {
     ingredients: food.ingredients || null,
     dataType: food.dataType || null,
     nutrition: {
-      calories: getNutrient(1008), // Energy (kcal)
+      calories: Math.round(calories * 100) / 100,
       protein: getNutrient(1003),  // Protein
       carbs: getNutrient(1005),    // Carbohydrates
-      fats: getNutrient(1004),     // Total lipid (fat)
+      fats,
       fiber: getNutrient(1079),    // Fiber
       sugar: getNutrient(2000),    // Sugars
       sodium: getNutrient(1093),   // Sodium
@@ -190,6 +219,50 @@ async function searchUsda(query, dataType) {
   return response.json();
 }
 
+/**
+ * One of each food: USDA lists the same thing many times over (the same name, maker and
+ * numbers under several ids), which would fill the few rows shown.
+ */
+export function distinctFoods(foods) {
+  const seen = new Set();
+  return foods.filter((food) => {
+    const key = [
+      String(food.description || '').trim().toLowerCase(),
+      String(food.brandOwner || '').trim().toLowerCase(),
+      Math.round(food.nutrition.calories),
+    ].join('|');
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/** How often each of these foods has been logged from a search, by fdcId. */
+async function pickCounts(foods) {
+  try {
+    const picks = await FoodPick.find({ key: { $in: foods.map((food) => `usda:${food.fdcId}`) } }).lean();
+    return Object.fromEntries(picks.map((pick) => [pick.key.slice('usda:'.length), pick.count]));
+  } catch (error) {
+    console.error('Food picks read error:', error.message);
+    return {};
+  }
+}
+
+// @desc    Count a search result as logged, so the foods people pick come first
+// @route   POST /api/food/picked
+export const foodPicked = async (req, res) => {
+  const fdcId = String(req.body?.fdcId ?? '');
+  if (!/^\d{1,10}$/.test(fdcId)) {
+    return res.status(400).json({ message: 'That is not a food from the search.' });
+  }
+  await FoodPick.updateOne(
+    { key: `usda:${fdcId}` },
+    { $inc: { count: 1 }, $set: { lastPickedAt: new Date() } },
+    { upsert: true }
+  );
+  res.json({ ok: true });
+};
+
 export const searchFood = async (req, res) => {
   try {
     const rawQuery = typeof req.query?.query === 'string' ? req.query.query : '';
@@ -218,8 +291,8 @@ export const searchFood = async (req, res) => {
     // Each half is cached for 30 days by the words searched.
     const words = queryTokens.join(' ');
     const [generic, branded] = await Promise.allSettled([
-      cached(`usda:plain:${words}`, 30, () => searchUsdaFoods(query, ['Foundation', 'SR Legacy', 'Survey (FNDDS)'])),
-      cached(`usda:branded:${words}`, 30, () => searchUsdaFoods(query, ['Branded'])),
+      cached(`usda:v2:plain:${words}`, 30, () => searchUsdaFoods(query, ['Foundation', 'SR Legacy', 'Survey (FNDDS)'])),
+      cached(`usda:v2:branded:${words}`, 30, () => searchUsdaFoods(query, ['Branded'])),
     ]);
     if (generic.status === 'rejected' && branded.status === 'rejected') throw generic.reason;
     const halves = [generic, branded].filter((result) => result.status === 'fulfilled').map((result) => result.value);
@@ -227,10 +300,10 @@ export const searchFood = async (req, res) => {
     const totalHits = halves.reduce((sum, half) => sum + half.totalHits, 0);
 
     // No calories means an incomplete entry; over 900 per 100 g (pure fat) is a typo.
-    const validFoods = transformedFoods.filter((food) => food.nutrition.calories > 0 && food.nutrition.calories <= 900);
+    const validFoods = distinctFoods(transformedFoods.filter((food) => food.nutrition.calories > 0 && food.nutrition.calories <= 900));
 
     res.status(200).json({
-      foods: orderFoodResults(validFoods, query),
+      foods: orderFoodResults(validFoods, query, await pickCounts(validFoods)),
       totalResults: totalHits,
     });
 

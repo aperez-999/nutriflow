@@ -1,6 +1,6 @@
-// Barcode lookup: Open Food Facts first (free, no key, wide packaged-food coverage), then
-// USDA branded foods by UPC. Both answers become one shape, with nutrition per 100 g (or ml)
-// and per serving when the label gives one.
+// Barcode lookup: Open Food Facts (free, no key, wide packaged-food coverage) and USDA branded
+// foods by UPC, asked together and checked against each other. Both answers become one shape,
+// with nutrition per 100 g (or ml) and per serving as the label prints it.
 
 import { cached } from '../utils/lookupCache.js';
 
@@ -43,7 +43,12 @@ function nutrition(calories, protein, carbs, fats, fiber, sugar, sodium) {
  * fiber and sugar alcohols move real labels a little. When every figure is far off (a serving's
  * calories entered as per 100 g, say), the macros give the calories.
  */
-export function chooseCalories({ candidates, protein, carbs, fat, fiber }) {
+export function chooseCalories(record) {
+  return readCalories(record).calories;
+}
+
+/** chooseCalories, and whether the macros had to stand in for every figure on record. */
+export function readCalories({ candidates, protein, carbs, fat, fiber }) {
   const figures = candidates.map(Number).filter((value) => Number.isFinite(value) && value > 0);
   const p = Number(protein) || 0;
   const c = Number(carbs) || 0;
@@ -51,20 +56,44 @@ export function chooseCalories({ candidates, protein, carbs, fat, fiber }) {
   const fib = Math.min(Number(fiber) || 0, c);
   const high = 4 * p + 4 * c + 9 * f;
   const low = high - 2 * fib;
-  if (high < 20) return figures[0];
+  if (high < 20) return { calories: figures[0], fromMacros: false };
   const off = (value) => (value < low ? (low - value) / low : value > high ? (value - high) / high : 0);
   const agreeing = figures.find((value) => off(value) <= 0.08);
-  if (agreeing !== undefined) return agreeing;
+  if (agreeing !== undefined) return { calories: agreeing, fromMacros: false };
   const close = figures.find((value) => off(value) <= 0.35);
-  if (close !== undefined) return close;
-  return (low + high) / 2;
+  if (close !== undefined) return { calories: close, fromMacros: false };
+  return { calories: (low + high) / 2, fromMacros: true };
 }
 
-/** The kcal per 100 g of an Open Food Facts record (see chooseCalories). */
+/**
+ * A serving's numbers as a US label prints them (FDA rounding): calories to 5 up to 50 and to
+ * 10 above, fat to 0.5 g under 5 g, other grams to 1, sodium to 5 mg up to 140 and to 10 above.
+ * So a serving worked out from per-100 g figures reads the same as the package.
+ */
+export function asPrinted(n) {
+  if (!n) return n;
+  const to = (value, step) => Math.round(value / step) * step;
+  const grams = (value) => (value === undefined ? undefined : value < 0.5 ? 0 : Math.round(value));
+  return {
+    calories: n.calories < 5 ? 0 : to(n.calories, n.calories <= 50 ? 5 : 10),
+    protein: grams(n.protein),
+    carbs: grams(n.carbs),
+    fats: n.fats < 0.5 ? 0 : n.fats < 5 ? to(n.fats, 0.5) : Math.round(n.fats),
+    ...(n.fiber !== undefined && { fiber: grams(n.fiber) }),
+    ...(n.sugar !== undefined && { sugar: grams(n.sugar) }),
+    ...(n.sodium !== undefined && { sodium: n.sodium < 5 ? 0 : to(n.sodium, n.sodium <= 140 ? 5 : 10) }),
+  };
+}
+
+/** The kcal per 100 g of an Open Food Facts record (see readCalories). */
 export function openFoodFactsCalories(n, servingAmount) {
+  return readOpenFoodFactsCalories(n, servingAmount).calories;
+}
+
+function readOpenFoodFactsCalories(n, servingAmount) {
   const perServing = Number(n['energy-kcal_serving']);
   const kj = Number(n['energy-kj_100g'] ?? n.energy_100g);
-  return chooseCalories({
+  return readCalories({
     candidates: [
       servingAmount > 0 && Number.isFinite(perServing) ? (perServing * 100) / servingAmount : null,
       n['energy-kcal_100g'],
@@ -85,16 +114,14 @@ export function foodFromOpenFoodFacts(product, barcode) {
   const n = product.nutriments || {};
   const mg = (grams) => (grams === undefined || grams === null ? undefined : Number(grams) * 1000);
   const servingAmount = Number(product.serving_quantity);
-  const per100 = nutrition(openFoodFactsCalories(n, servingAmount), n.proteins_100g, n.carbohydrates_100g, n.fat_100g, n.fiber_100g, n.sugars_100g, mg(n.sodium_100g));
+  const read = readOpenFoodFactsCalories(n, servingAmount);
+  const per100 = nutrition(read.calories, n.proteins_100g, n.carbohydrates_100g, n.fat_100g, n.fiber_100g, n.sugars_100g, mg(n.sodium_100g));
   const servingNutrition = nutrition(n['energy-kcal_serving'], n.proteins_serving, n.carbohydrates_serving, n.fat_serving, n.fiber_serving, n.sugars_serving, mg(n.sodium_serving));
   const unit = unitOf(product.serving_quantity_unit || product.product_quantity_unit);
 
   let serving = null;
   if (Number.isFinite(servingAmount) && servingAmount > 0 && per100) {
-    serving = {
-      label: product.serving_size || `1 serving (${round(servingAmount)} ${unit})`,
-      amount: round(servingAmount),
-      nutrition: nutrition(
+    const scaled = nutrition(
         (per100.calories * servingAmount) / 100,
         (per100.protein * servingAmount) / 100,
         (per100.carbs * servingAmount) / 100,
@@ -102,7 +129,13 @@ export function foodFromOpenFoodFacts(product, barcode) {
         per100.fiber === undefined ? undefined : (per100.fiber * servingAmount) / 100,
         per100.sugar === undefined ? undefined : (per100.sugar * servingAmount) / 100,
         per100.sodium === undefined ? undefined : (per100.sodium * servingAmount) / 100
-      ),
+      );
+    serving = {
+      label: product.serving_size || `1 serving (${round(servingAmount)} ${unit})`,
+      amount: round(servingAmount),
+      // The label's own serving line when it agrees with the per-100 g figures (labels round,
+      // so a little apart is fine): that is the number printed on the package.
+      nutrition: printedMatches(servingNutrition, scaled) ? servingNutrition : scaled,
     };
   } else if (servingNutrition) {
     serving = { label: product.serving_size || '1 serving', amount: null, nutrition: servingNutrition };
@@ -117,15 +150,24 @@ export function foodFromOpenFoodFacts(product, barcode) {
     unit,
     per100,
     serving,
+    fromMacros: read.fromMacros,
   };
+}
+
+/** A label's serving line and the same serving worked out per 100 g say the same thing. */
+function printedMatches(printed, scaled) {
+  if (!printed || !scaled) return false;
+  const near = (a, b, slack) => Math.abs(a - b) <= Math.max(slack, b * 0.12);
+  return near(printed.calories, scaled.calories, 10) && near(printed.protein, scaled.protein, 1)
+    && near(printed.carbs, scaled.carbs, 1) && near(printed.fats, scaled.fats, 1);
 }
 
 /** A USDA branded food (nutrients are per 100 g or ml), or null without calories. */
 export function foodFromUsda(food, barcode) {
   if (!food) return null;
   const value = (id) => food.foodNutrients?.find((item) => item.nutrientId === id)?.value;
-  const kcal = chooseCalories({ candidates: [value(1008)], protein: value(1003), carbs: value(1005), fat: value(1004), fiber: value(1079) });
-  const per100 = nutrition(kcal, value(1003), value(1005), value(1004), value(1079), value(2000), value(1093));
+  const read = readCalories({ candidates: [value(1008)], protein: value(1003), carbs: value(1005), fat: value(1004), fiber: value(1079) });
+  const per100 = nutrition(read.calories, value(1003), value(1005), value(1004), value(1079), value(2000), value(1093));
   if (!per100) return null;
 
   const amount = Number(food.servingSize);
@@ -136,7 +178,9 @@ export function foodFromUsda(food, barcode) {
           ? `${food.householdServingFullText} (${round(amount)} ${unit})`
           : `1 serving (${round(amount)} ${unit})`,
         amount: round(amount),
-        nutrition: nutrition(
+        // USDA keeps branded foods per 100 g, worked back from the label; rounded the way the
+        // label rounds, the serving reads as printed.
+        nutrition: asPrinted(nutrition(
           (per100.calories * amount) / 100,
           (per100.protein * amount) / 100,
           (per100.carbs * amount) / 100,
@@ -144,7 +188,7 @@ export function foodFromUsda(food, barcode) {
           per100.fiber === undefined ? undefined : (per100.fiber * amount) / 100,
           per100.sugar === undefined ? undefined : (per100.sugar * amount) / 100,
           per100.sodium === undefined ? undefined : (per100.sodium * amount) / 100
-        ),
+        )),
       }
     : null;
 
@@ -156,7 +200,52 @@ export function foodFromUsda(food, barcode) {
     unit,
     per100,
     serving,
+    fromMacros: read.fromMacros,
   };
+}
+
+/** How far a food's calories sit from its own macros, as a share (0 when they agree). */
+function macroGap(n) {
+  if (!n) return Infinity;
+  const fiber = Math.min(n.fiber ?? 0, n.carbs);
+  const high = 4 * n.protein + 4 * n.carbs + 9 * n.fats;
+  const low = high - 2 * fiber;
+  if (high < 20) return 0;
+  return n.calories < low ? (low - n.calories) / low : n.calories > high ? (n.calories - high) / high : 0;
+}
+
+const close = (a, b, share, slack) => Math.abs(a - b) <= Math.max(slack, Math.max(a, b) * share);
+
+/**
+ * One answer from both databases, with how sure it is (`check`):
+ * - 'agree': both have the product with the same numbers.
+ * - 'single': one has it, and its numbers add up.
+ * - 'differ': they disagree; the one whose calories fit its own macros is shown.
+ * - 'macros': the record's calories didn't fit its macros, so they were worked out from them.
+ * When they agree, the one with a serving wins, then USDA (from the maker's own data), under
+ * Open Food Facts' name.
+ */
+export function combineSources(fromOff, fromUsda) {
+  const clean = ({ fromMacros, ...food }, check) => ({ ...food, check: fromMacros ? 'macros' : check });
+  const found = [fromUsda, fromOff].filter(Boolean);
+  if (found.length === 0) return null;
+  if (found.length === 1) return clean(found[0], 'single');
+
+  const [usda, off] = found;
+  if (!usda.per100 || !off.per100) return clean(usda.per100 ? usda : off, 'single');
+  const agree = close(usda.per100.calories, off.per100.calories, 0.1, 15)
+    && close(usda.per100.protein, off.per100.protein, 0.15, 2)
+    && close(usda.per100.carbs, off.per100.carbs, 0.15, 3)
+    && close(usda.per100.fats, off.per100.fats, 0.15, 2);
+  if (agree) {
+    const pick = !usda.serving && off.serving ? off : usda;
+    // USDA's names carry package sizes and capitals ("PRINGLES CRISPS ORIGINAL 5.2OZ"); Open
+    // Food Facts' read like the product.
+    const named = off.name !== 'Unnamed product' ? { name: off.name, brand: off.brand ?? pick.brand } : {};
+    return { ...clean(pick, 'agree'), ...named, check: 'agree' };
+  }
+  const quality = (food) => (food.fromMacros ? 1 : macroGap(food.per100));
+  return clean(quality(off) < quality(usda) ? off : usda, 'differ');
 }
 
 /**
@@ -208,20 +297,19 @@ export const lookUpBarcode = async (req, res) => {
     return res.status(400).json({ message: 'That does not look like a product barcode.' });
   }
 
-  // One source being down shouldn't hide an answer from the other.
-  let failures = 0;
-  for (const [name, source] of [['off', fromOpenFoodFacts], ['usda', fromUsda]]) {
-    try {
-      // A product found once is kept for 30 days.
-      const food = await cached(`barcode:${name}:${barcode}`, 30, () => source(barcode));
-      if (food) return res.json({ food });
-    } catch (error) {
-      failures += 1;
-      console.error('Barcode lookup error:', error.message);
-    }
+  // Both at once, so they can be checked against each other. A product found once is kept
+  // for 30 days; one source being down shouldn't hide an answer from the other.
+  const [off, usda] = await Promise.allSettled([
+    cached(`barcode:v2:off:${barcode}`, 30, () => fromOpenFoodFacts(barcode)),
+    cached(`barcode:v2:usda:${barcode}`, 30, () => fromUsda(barcode)),
+  ]);
+  for (const result of [off, usda]) {
+    if (result.status === 'rejected') console.error('Barcode lookup error:', result.reason?.message);
   }
+  const food = combineSources(off.value ?? null, usda.value ?? null);
+  if (food) return res.json({ food });
 
-  if (failures === 2) {
+  if (off.status === 'rejected' && usda.status === 'rejected') {
     return res.status(503).json({ message: 'Barcode lookup is unavailable right now. You can still log it by typing the numbers.' });
   }
   return res.status(404).json({ message: NOT_FOUND });
