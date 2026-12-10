@@ -74,6 +74,8 @@ const userSchema = new mongoose.Schema({
   // The meals of a day, in order; the four usual ones unless the user renamed or added some.
   meals: { type: [{ type: String, trim: true, maxlength: 30 }], default: undefined },
   savedMeals: { type: [savedMealSchema], default: undefined },
+  // Foods starred to keep at hand when logging, by name in lower case.
+  favoriteFoods: { type: [{ type: String, trim: true, maxlength: 120 }], default: undefined },
   about: {
     goal: { type: String, enum: ABOUT_GOALS },
     diet: { type: [{ type: String, enum: ABOUT_DIETS }], default: undefined },

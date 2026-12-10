@@ -138,3 +138,23 @@ describe('The body in the coach brief', () => {
     assert.match(lines[1], /Missing for calorie math: height, age, sex/);
   });
 });
+
+describe('patterns in the brief', () => {
+  it('lists the patterns and the two weeks being tried, as correlations', () => {
+    const brief = describeCoachContext({
+      user, timeZone: NY, now: NOW,
+      patterns: ['Rest days run 40 g lower on protein. 110 g on 5 days off, 150 g on 5 days training'],
+      experiment: 'Log a breakfast every day. Day 5 of 14, kept 4 of 4 days so far',
+    });
+    assert.match(brief, /not proof of cause/);
+    assert.match(brief, /- Rest days run 40 g lower on protein/);
+    assert.match(brief, /- Trying for two weeks: Log a breakfast every day\. Day 5 of 14/);
+  });
+
+  it('keeps out anything that is not short text, and says nothing without patterns', async () => {
+    const { cleanLines } = await import('../ai/tools/get_coach_context.js');
+    assert.deepEqual(cleanLines([' a  b ', 3, null, 'x'.repeat(500), '', 'c', 'd', 'e', 'f'], 5), ['a b', 'x'.repeat(220), 'c', 'd', 'e']);
+    assert.deepEqual(cleanLines({ not: 'a list' }, 5), []);
+    assert.doesNotMatch(describeCoachContext({ user, timeZone: NY, now: NOW }), /Patterns from/);
+  });
+});

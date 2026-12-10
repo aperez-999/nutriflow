@@ -53,6 +53,7 @@ function buildUserPayload(user) {
     // Clients fetch the photo itself from /api/auth/me/avatar, and refetch when this changes.
     avatarUpdatedAt: user.avatar?.updatedAt ? user.avatar.updatedAt.toISOString() : null,
     meals: user.meals?.length ? user.meals : DEFAULT_MEALS,
+    favoriteFoods: user.favoriteFoods ?? [],
     savedMeals: (user.savedMeals ?? []).map((meal) => ({
       id: meal._id.toString(),
       name: meal.name,
@@ -792,6 +793,36 @@ export const updateSavedMeals = async (req, res) => {
   } catch (err) {
     console.error('Update saved meals error:', err);
     return res.status(500).json({ message: 'Unable to save your meals right now' });
+  }
+};
+
+export const FAVORITE_FOODS_MAX = 200;
+
+/** The starred foods in a request: names, trimmed, in lower case, each once. Returns { favoriteFoods } or { error }. */
+export function readFavoriteFoods(body) {
+  const list = body?.favoriteFoods;
+  if (!Array.isArray(list) || list.length > FAVORITE_FOODS_MAX
+      || !list.every((name) => typeof name === 'string' && name.trim() && name.trim().length <= 120)) {
+    return { error: `Starred foods are a list of up to ${FAVORITE_FOODS_MAX} names.` };
+  }
+  return { favoriteFoods: [...new Set(list.map((name) => name.trim().toLowerCase()))].sort() };
+}
+
+/** PUT /api/auth/me/favorite-foods { favoriteFoods: [name] }: the whole list of starred foods. */
+export const updateFavoriteFoods = async (req, res) => {
+  const { favoriteFoods, error } = readFavoriteFoods(req.body);
+  if (error) return res.status(400).json({ message: error });
+  try {
+    const user = await User.findById(req.user._id);
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+    user.favoriteFoods = favoriteFoods;
+    await user.save();
+    return res.json({ user: buildUserPayload(user) });
+  } catch (err) {
+    console.error('Update favorite foods error:', err);
+    return res.status(500).json({ message: 'Unable to save your starred foods right now' });
   }
 };
 

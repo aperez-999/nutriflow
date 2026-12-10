@@ -34,6 +34,16 @@ export function dayKeyIn(date, timeZone) {
     .format(new Date(date));
 }
 
+/** Short lines of plain text a client sent, at most `max` of them, each cut to 220 characters. */
+export function cleanLines(value, max) {
+  const list = Array.isArray(value) ? value : value == null ? [] : [value];
+  return list
+    .filter((line) => typeof line === 'string')
+    .map((line) => line.replace(/\s+/g, ' ').trim().slice(0, 220))
+    .filter(Boolean)
+    .slice(0, max);
+}
+
 /** The verdict a client showed, if it is well formed. */
 function cleanVerdict(verdict) {
   const score = Number(verdict?.score);
@@ -126,7 +136,7 @@ function heartLine(checkIn) {
  * The brief the coach reads before answering, as plain lines. Pure, so it can be tested:
  * `diets` and `workouts` cover at least the last eight days, `now` is the moment of the question.
  */
-export function describeCoachContext({ user, diets = [], workouts = [], checkIns = [], notes = [], energy = null, latestKg = null, timeZone = 'UTC', verdict = null, now = new Date() }) {
+export function describeCoachContext({ user, diets = [], workouts = [], checkIns = [], notes = [], energy = null, latestKg = null, timeZone = 'UTC', verdict = null, patterns = [], experiment = null, now = new Date() }) {
   const today = dayKeyIn(now, timeZone);
   const name = user?.username || 'this person';
   const lines = [`About ${name} (fit every answer to them; don't recite this back):`];
@@ -234,11 +244,20 @@ export function describeCoachContext({ user, diets = [], workouts = [], checkIns
   } else if (energy?.trendKg) {
     lines.push(`- Weight about ${energy.trendKg} kg.`);
   }
+
+  // What the app's Patterns screen found in their logs, and the two weeks they're trying.
+  const found = cleanLines(patterns, 5);
+  const [trying] = cleanLines(experiment, 1);
+  if (found.length || trying) {
+    lines.push('', 'Patterns from their own logs (things that went together, not proof of cause):');
+    found.forEach((pattern) => lines.push(`- ${pattern}`));
+    if (trying) lines.push(`- Trying for two weeks: ${trying}`);
+  }
   return lines.join('\n');
 }
 
 /** Loads the account and builds the brief. `timeZone` and `verdict` come from the client that asked. */
-export async function get_coach_context(userId, { timeZone, verdict, now = new Date() } = {}) {
+export async function get_coach_context(userId, { timeZone, verdict, patterns, experiment, now = new Date() } = {}) {
   const since = new Date(now.getTime() - 29 * DAY_MS);
   const [user, diets, workouts, checkIns, notes, weighIns] = await Promise.all([
     User.findById(userId).select('username goals about body').lean(),
@@ -253,7 +272,7 @@ export async function get_coach_context(userId, { timeZone, verdict, now = new D
   return {
     user,
     summary: describeCoachContext({
-      user, diets, workouts, checkIns, notes, energy, timeZone: zone, verdict, now,
+      user, diets, workouts, checkIns, notes, energy, timeZone: zone, verdict, patterns, experiment, now,
       latestKg: [...weighIns].sort((a, b) => b.dayKey.localeCompare(a.dayKey))[0]?.kg ?? null,
     }),
   };
