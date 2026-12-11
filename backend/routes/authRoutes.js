@@ -15,6 +15,7 @@ import {
   updateMeals,
   updateSavedMeals,
   updateFavoriteFoods,
+  updateCoachStyle,
   updateBody,
   updateAvatar,
   getAvatar,
@@ -130,6 +131,7 @@ router.get('/me/invites', protect, getInvites);
 router.put('/me/meals', protect, updateMeals);
 router.put('/me/saved-meals', protect, updateSavedMeals);
 router.put('/me/favorite-foods', protect, updateFavoriteFoods);
+router.put('/me/coach-style', protect, updateCoachStyle);
 router.get('/me/notes', protect, getCoachNotes);
 router.delete('/me/notes/:id', protect, deleteCoachNote);
 router.get('/me/export', protect, exportAccount);

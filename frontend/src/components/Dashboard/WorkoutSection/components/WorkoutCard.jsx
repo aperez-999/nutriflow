@@ -1,4 +1,5 @@
 import EntryRow from '../../components/EntryRow';
+import { exerciseLines } from '../utils/workoutUtils';
 import { formatDayKey, toDayKey } from '../../../../utils/dateUtils';
 
 const WorkoutCard = ({ workout, onEdit, onDelete }) => {
@@ -12,6 +13,7 @@ const WorkoutCard = ({ workout, onEdit, onDelete }) => {
       meta={details.join(', ')}
       primary={`${Number(workout.duration) || 0} min`}
       secondary={calories > 0 ? `${Math.round(calories).toLocaleString()} kcal` : null}
+      lines={exerciseLines(workout.exercises)}
       notes={workout.notes}
       onEdit={() => onEdit(workout)}
       onDelete={() => onDelete(workout._id)}

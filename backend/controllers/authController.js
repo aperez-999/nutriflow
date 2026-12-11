@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import mongoose from 'mongoose';
-import User, { SAVED_MEALS_MAX, SAVED_MEAL_ITEMS_MAX } from '../models/User.js';
+import User, { SAVED_MEALS_MAX, SAVED_MEAL_ITEMS_MAX, COACH_STYLE, COACH_STYLE_NOTE_MAX } from '../models/User.js';
 import Diet from '../models/Diet.js';
 import Workout from '../models/Workout.js';
 import CheckIn from '../models/CheckIn.js';
@@ -68,6 +68,14 @@ function buildUserPayload(user) {
       diet: user.about?.diet ?? [],
       injuries: user.about?.injuries ?? '',
       note: user.about?.note ?? '',
+    },
+    coachStyle: {
+      voice: user.coachStyle?.voice ?? null,
+      detail: user.coachStyle?.detail ?? null,
+      push: user.coachStyle?.push ?? null,
+      split: user.coachStyle?.split ?? null,
+      equipment: user.coachStyle?.equipment ?? null,
+      note: user.coachStyle?.note ?? '',
     },
   };
 }
@@ -823,6 +831,43 @@ export const updateFavoriteFoods = async (req, res) => {
   } catch (err) {
     console.error('Update favorite foods error:', err);
     return res.status(500).json({ message: 'Unable to save your starred foods right now' });
+  }
+};
+
+/**
+ * The coach style from a request: each choice one of the listed ones, or empty to leave it to
+ * the coach, and a note of up to 300 characters. `{ error }` on anything else.
+ */
+export function readCoachStyle(body = {}) {
+  const style = {};
+  for (const key of Object.keys(COACH_STYLE)) {
+    const value = body[key];
+    if (value === undefined || value === null || value === '') continue;
+    if (!COACH_STYLE[key].includes(value)) return { error: `Pick one of the listed options for ${key}` };
+    style[key] = value;
+  }
+  if (body.note !== undefined && body.note !== null) {
+    if (typeof body.note !== 'string') return { error: 'The note must be text' };
+    const note = body.note.trim();
+    if (note.length > COACH_STYLE_NOTE_MAX) return { error: `Keep the note under ${COACH_STYLE_NOTE_MAX} characters` };
+    if (note) style.note = note;
+  }
+  return { style };
+}
+
+/** PUT /api/auth/me/coach-style: how the coach talks to them and trains them. Replaces it whole. */
+export const updateCoachStyle = async (req, res) => {
+  try {
+    const { style, error } = readCoachStyle(req.body);
+    if (error) return res.status(400).json({ message: error });
+    const user = await User.findById(req.user._id);
+    if (!user) return res.status(404).json({ message: 'User not found' });
+    user.coachStyle = style;
+    await user.save();
+    return res.json({ user: buildUserPayload(user) });
+  } catch (err) {
+    console.error('Update coach style error:', err);
+    return res.status(500).json({ message: 'Unable to save that right now' });
   }
 };
 

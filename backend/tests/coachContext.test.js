@@ -191,3 +191,21 @@ describe('lifts in the brief', async () => {
     ], 'UTC', now), []);
   });
 });
+
+describe('coach style in the brief', async () => {
+  const { describeCoachStyle } = await import('../ai/tools/get_coach_context.js');
+  const { readCoachStyle } = await import('../controllers/authController.js');
+
+  it('turns the choices into instructions', () => {
+    assert.equal(describeCoachStyle({ voice: 'direct', detail: 'brief', split: 'Upper / Lower', note: 'No cardio talk' }),
+      'Be direct and plain, no cheerleading. Keep answers short, a few lines. Their split: Upper / Lower. In their words: "No cardio talk"');
+    assert.equal(describeCoachStyle({}), '');
+    assert.equal(describeCoachStyle(undefined), '');
+  });
+
+  it('accepts only the listed choices', () => {
+    assert.deepEqual(readCoachStyle({ voice: 'tough', push: '', note: '  hi ' }), { style: { voice: 'tough', note: 'hi' } });
+    assert.ok(readCoachStyle({ voice: 'mean' }).error);
+    assert.ok(readCoachStyle({ note: 'x'.repeat(301) }).error);
+  });
+});

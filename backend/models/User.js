@@ -1,6 +1,16 @@
 import mongoose from 'mongoose';
 
 // What the user is training for and how they eat, so the coach's answers and plans fit them.
+// How the coach talks and trains them, picked in their settings.
+export const COACH_STYLE = {
+  voice: ['direct', 'encouraging', 'tough'],
+  detail: ['brief', 'detailed'],
+  push: ['gentle', 'steady', 'hard'],
+  split: ['Push / Pull / Legs', 'Upper / Lower', 'Full body', 'Body-part split'],
+  equipment: ['Full gym', 'Home gym', 'Dumbbells only', 'Bodyweight only'],
+};
+export const COACH_STYLE_NOTE_MAX = 300;
+
 export const ABOUT_GOALS = ['Lose fat', 'Build muscle', 'Get stronger', 'Train for an event', 'Feel better'];
 export const ABOUT_DIETS = ['Vegetarian', 'Vegan', 'Pescatarian', 'Halal', 'Kosher', 'Gluten-free', 'Dairy-free', 'No nuts'];
 
@@ -81,6 +91,14 @@ const userSchema = new mongoose.Schema({
     diet: { type: [{ type: String, enum: ABOUT_DIETS }], default: undefined },
     injuries: { type: String, trim: true, maxlength: 200 },
     note: { type: String, trim: true, maxlength: 300 },
+  },
+  coachStyle: {
+    voice: { type: String, enum: COACH_STYLE.voice },
+    detail: { type: String, enum: COACH_STYLE.detail },
+    push: { type: String, enum: COACH_STYLE.push },
+    split: { type: String, enum: COACH_STYLE.split },
+    equipment: { type: String, enum: COACH_STYLE.equipment },
+    note: { type: String, trim: true, maxlength: COACH_STYLE_NOTE_MAX },
   },
   // Two-step sign-in: after the password, a 6-digit code sent to the account's email.
   twoFactorEnabled: { type: Boolean, default: false },

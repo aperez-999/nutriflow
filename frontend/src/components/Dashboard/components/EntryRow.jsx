@@ -39,12 +39,17 @@ export function ConfirmDeleteButton({ label, onConfirm }) {
  * One logged meal or session: name and context on the left, the numbers that
  * matter on the right, then edit / delete.
  */
-function EntryRow({ title, meta, primary, secondary, notes, onEdit, onDelete }) {
+function EntryRow({ title, meta, primary, secondary, notes, lines = [], onEdit, onDelete }) {
   return (
     <Flex gap={4} py={3} align="flex-start" borderBottomWidth="1px" borderColor="border" _last={{ borderBottomWidth: 0 }}>
       <Box flex="1" minW={0}>
         <Text fontWeight="700" noOfLines={1}>{title}</Text>
         <Text fontSize="sm" color="fg.muted" noOfLines={1}>{meta}</Text>
+        {lines.length > 0 && (
+          <Box mt={1}>
+            {lines.map((line) => <Text key={line} fontSize="sm" noOfLines={1}>{line}</Text>)}
+          </Box>
+        )}
         {notes && <Text fontSize="sm" color="fg.muted" mt={1} noOfLines={2}>{notes}</Text>}
       </Box>
       <Box textAlign="right" flexShrink={0}>

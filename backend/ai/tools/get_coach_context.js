@@ -149,6 +149,8 @@ export function describeCoachContext({ user, diets = [], workouts = [], checkIns
     about.note && `In their words: "${about.note}"`,
   ].filter(Boolean);
   lines.push(aboutParts.length ? `- ${aboutParts.join(' ')}` : '- They haven\'t said what they\'re training for yet.');
+  const style = describeCoachStyle(user?.coachStyle);
+  if (style) lines.push(`- How they want to be coached: ${style}`);
   if (notes.length) {
     lines.push(`- What they told you before: ${notes.map((note) => note.text).join('; ')}.`);
   }
@@ -261,6 +263,32 @@ export function describeCoachContext({ user, diets = [], workouts = [], checkIns
   return lines.join('\n');
 }
 
+const VOICE = {
+  direct: 'Be direct and plain, no cheerleading.',
+  encouraging: 'Be warm and encouraging.',
+  tough: 'Be blunt and hold them to what they said they would do.',
+};
+const DETAIL = { brief: 'Keep answers short, a few lines.', detailed: 'Explain the reasoning and give numbers.' };
+const PUSH = {
+  gentle: 'Progress slowly and favour recovery.',
+  steady: 'Progress at a steady, sustainable pace.',
+  hard: 'Push for progress every week when recovery allows.',
+};
+
+/** The coaching style as instructions for the brief, or '' when they left it to the coach. */
+export function describeCoachStyle(style = {}) {
+  if (!style) return '';
+  const parts = [
+    VOICE[style.voice],
+    DETAIL[style.detail],
+    PUSH[style.push],
+    style.split && `Their split: ${style.split}.`,
+    style.equipment && `Equipment: ${style.equipment}.`,
+    style.note && `In their words: "${style.note}"`,
+  ].filter(Boolean);
+  return parts.join(' ');
+}
+
 /**
  * Each exercise logged set by set in the last weeks, newest first, with its top set from each
  * of the last three sessions: enough to see a lift going up or stalling.
@@ -297,7 +325,7 @@ export function describeLifts(workouts = [], timeZone = 'UTC', now = new Date(),
 export async function get_coach_context(userId, { timeZone, verdict, patterns, experiment, now = new Date() } = {}) {
   const since = new Date(now.getTime() - 29 * DAY_MS);
   const [user, diets, workouts, checkIns, notes, weighIns] = await Promise.all([
-    User.findById(userId).select('username goals about body').lean(),
+    User.findById(userId).select('username goals about body coachStyle').lean(),
     Diet.find({ user: userId, date: { $gte: since } }).lean(),
     Workout.find({ user: userId, date: { $gte: since } }).lean(),
     CheckIn.find({ user: userId }).sort({ dayKey: -1 }).limit(2).lean(),
