@@ -14,7 +14,9 @@ const FALLBACK_KG = 70;
 
 const ESTIMATE_PROMPT = `You read a workout someone describes, for a training log.
 Reply with JSON only, no other text:
-{"name": "<short name without the time, under 40 characters, e.g. Push day, 5 km run, Yoga>", "type": "Cardio|Strength|Flexibility|Sports|Other", "minutes": <number>, "intensity": "Low|Medium|High", "met": <number>}
+{"name": "<short name without the time, under 40 characters, e.g. Push day, 5 km run, Yoga>", "type": "Cardio|Strength|Flexibility|Sports|Other", "minutes": <number>, "intensity": "Low|Medium|High", "met": <number>,
+ "exercises": [{"name": "<the exercise's usual full name, e.g. Bench Press, Incline Dumbbell Press, Pull-ups, Running>", "sets": [{"weight": <number or null>, "unit": "kg|lb", "reps": <number or null>, "seconds": <number or null>}]}]}
+- exercises: every exercise they name, in order, one entry per set ("3 sets of 8 at 135" is three sets). Weight as they said it, with its unit (lb when they say lbs, pounds or a plate count in pounds, else kg); null for bodyweight. Timed work (a plank, a run) goes in seconds. An empty list when they name none.
 - minutes: the time they give; otherwise a typical session for it (strength 60, a run at an easy pace from its distance).
 - met: the Compendium of Physical Activities value for that activity at that effort (weight lifting: hard 6, moderate 5, light 3.5; running 10 km/h 9.8, 12 km/h 11.5; brisk walking 4.3; yoga: easy or hatha 2.5, vinyasa 4; cycling moderate 8; basketball game 6.5, casual 4.5).
 - intensity: from the words they use (easy, light, heavy, hard, intervals) or the pace.
@@ -44,12 +46,35 @@ export function parseWorkoutEstimate(content) {
   const pick = (value, options, fallback) =>
     options.find((option) => option.toLowerCase() === String(value || '').toLowerCase()) || fallback;
   return {
+    exercises: readExercises(parsed.exercises),
     workoutName: name.charAt(0).toUpperCase() + name.slice(1),
     type: pick(parsed.type, TYPES, 'Other'),
     duration: Math.round(minutes),
     intensity: pick(parsed.intensity, INTENSITIES, 'Medium'),
     met: Math.round(met * 10) / 10,
   };
+}
+
+const LB_TO_KG = 0.45359237;
+
+/** The model's exercises, checked, with every weight in kilograms. */
+export function readExercises(list) {
+  if (!Array.isArray(list)) return [];
+  return list.slice(0, 30).map((exercise) => {
+    const name = typeof exercise?.name === 'string' ? exercise.name.trim().slice(0, 60) : '';
+    const sets = (Array.isArray(exercise?.sets) ? exercise.sets : []).slice(0, 30).map((set) => {
+      const weight = number(set?.weight, 0.5, 1000);
+      const reps = number(set?.reps, 1, 500);
+      const seconds = number(set?.seconds, 1, 6 * 3600);
+      const kg = weight && (String(set?.unit).toLowerCase() === 'lb' ? weight * LB_TO_KG : weight);
+      return {
+        ...(kg && { weightKg: Math.round(kg * 100) / 100 }),
+        ...(reps && { reps: Math.round(reps) }),
+        ...(seconds && { seconds: Math.round(seconds) }),
+      };
+    }).filter((set) => set.reps || set.seconds);
+    return { name, sets };
+  }).filter((exercise) => exercise.name && exercise.sets.length);
 }
 
 /**
@@ -72,8 +97,9 @@ export const estimateWorkout = async (req, res) => {
   if (description.length < 3) {
     return res.status(400).json({ message: 'Describe the workout, e.g. "45 min push day".' });
   }
-  if (description.length > 300) {
-    return res.status(400).json({ message: 'Keep it under 300 characters.' });
+  // A whole notebook page fits, not only a sentence.
+  if (description.length > 1500) {
+    return res.status(400).json({ message: 'Keep it under 1,500 characters.' });
   }
   try {
     const { content } = await generateChatCompletion([

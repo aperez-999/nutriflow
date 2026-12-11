@@ -5,7 +5,7 @@ import { parseWorkoutEstimate, caloriesFromMet } from '../controllers/workoutEst
 describe('a described workout', () => {
   it('becomes a workout to check, with calories worked out from its MET', () => {
     const workout = parseWorkoutEstimate('Sure: {"name":"push day","type":"strength","minutes":45,"intensity":"high","met":6}');
-    assert.deepEqual(workout, { workoutName: 'Push day', type: 'Strength', duration: 45, intensity: 'High', met: 6 });
+    assert.deepEqual(workout, { exercises: [], workoutName: 'Push day', type: 'Strength', duration: 45, intensity: 'High', met: 6 });
     assert.equal(caloriesFromMet(6, 80, 45), 300);
   });
 
