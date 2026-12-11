@@ -158,3 +158,36 @@ describe('patterns in the brief', () => {
     assert.doesNotMatch(describeCoachContext({ user, timeZone: NY, now: NOW }), /Patterns from/);
   });
 });
+
+describe('lifts in the brief', async () => {
+  const { describeLifts } = await import('../ai/tools/get_coach_context.js');
+  const day = (d) => new Date(`2026-12-${String(d).padStart(2, '0')}T17:00:00.000Z`);
+  const now = day(11);
+
+  it('shows the top set of each recent session, newest first', () => {
+    const workouts = [
+      { date: day(4), exercises: [{ name: 'Bench Press', sets: [{ weightKg: 60, reps: 8 }, { weightKg: 60, reps: 6 }] }] },
+      { date: day(8), exercises: [{ name: 'Bench Press', sets: [{ weightKg: 62.5, reps: 6 }, { weightKg: 60, reps: 8 }] },
+        { name: 'Plank', sets: [{ seconds: 45 }, { seconds: 60 }] }] },
+      { date: day(9), workoutName: 'Run' },
+    ];
+    assert.deepEqual(describeLifts(workouts, 'UTC', now), [
+      'Bench Press: 2026-12-08 62.5 kg × 6, 2026-12-04 60 kg × 8',
+      'Plank: 2026-12-08 60 s',
+    ]);
+  });
+
+  it('compares weights as numbers, not text', () => {
+    assert.deepEqual(describeLifts([
+      { date: day(10), exercises: [{ name: 'Squat', sets: [{ weightKg: 9, reps: 12 }, { weightKg: 100, reps: 5 }] }] },
+    ], 'UTC', now), ['Squat: 2026-12-10 100 kg × 5']);
+  });
+
+  it('leaves out empty sets, the future, and quick logs', () => {
+    assert.deepEqual(describeLifts([
+      { date: day(12), exercises: [{ name: 'Squat', sets: [{ weightKg: 100, reps: 5 }] }] },
+      { date: day(10), exercises: [{ name: 'Curl', sets: [{ weightKg: 10 }] }] },
+      { date: day(10), duration: 30 },
+    ], 'UTC', now), []);
+  });
+});

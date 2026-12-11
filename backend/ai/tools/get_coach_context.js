@@ -228,6 +228,11 @@ export function describeCoachContext({ user, diets = [], workouts = [], checkIns
       .map((w) => `${dayKeyIn(w.date, timeZone)} ${w.workoutName || w.type} ${Math.round(w.duration)} min${w.intensity ? ` ${w.intensity.toLowerCase()}` : ''}, ${Math.round(w.caloriesBurned || 0)} kcal`);
     lines.push(`- Latest sessions: ${recent.join('; ')}.`);
   }
+  const lifts = describeLifts(workouts, timeZone, now);
+  if (lifts.length) {
+    lines.push('- Lifts, the top set of each of the last sessions (weights in kg):');
+    lines.push(...lifts.map((line) => `  ${line}`));
+  }
   if (days.size) {
     const values = [...days.values()];
     lines.push(`- Food logged on ${days.size} of the previous 7 days, about ${kcal(sum(values, 'calories') / days.size)} and ${grams(sum(values, 'protein') / days.size)} protein on those days.`);
@@ -254,6 +259,38 @@ export function describeCoachContext({ user, diets = [], workouts = [], checkIns
     if (trying) lines.push(`- Trying for two weeks: ${trying}`);
   }
   return lines.join('\n');
+}
+
+/**
+ * Each exercise logged set by set in the last weeks, newest first, with its top set from each
+ * of the last three sessions: enough to see a lift going up or stalling.
+ */
+export function describeLifts(workouts = [], timeZone = 'UTC', now = new Date(), { exercises = 8, sessions = 3 } = {}) {
+  const byName = new Map();
+  workouts
+    .filter((workout) => new Date(workout.date) <= now && Array.isArray(workout.exercises))
+    .sort((a, b) => new Date(b.date) - new Date(a.date))
+    .forEach((workout) => {
+      workout.exercises.forEach((exercise) => {
+        const sets = (exercise.sets || []).filter((set) => (set.reps || 0) > 0 || (set.seconds || 0) > 0);
+        if (!exercise.name || !sets.length) return;
+        // Heaviest first, then most reps at that weight, then the longest hold.
+        const better = (a, b) => ((a.weightKg || 0) - (b.weightKg || 0))
+          || ((a.reps || 0) - (b.reps || 0))
+          || ((a.seconds || 0) - (b.seconds || 0));
+        const top = sets.reduce((best, set) => (better(set, best) > 0 ? set : best));
+        const shown = top.seconds && !top.reps
+          ? `${Math.round(top.seconds)} s`
+          : `${top.weightKg ? `${Math.round(top.weightKg * 10) / 10} kg × ` : ''}${Math.round(top.reps || 0)}`;
+        const key = exercise.name.trim().toLowerCase();
+        if (!byName.has(key)) byName.set(key, { name: exercise.name.trim(), tops: [] });
+        const entry = byName.get(key);
+        if (entry.tops.length < sessions) entry.tops.push(`${dayKeyIn(workout.date, timeZone)} ${shown}`);
+      });
+    });
+  return [...byName.values()]
+    .slice(0, exercises)
+    .map((entry) => `${entry.name}: ${entry.tops.join(', ')}`);
 }
 
 /** Loads the account and builds the brief. `timeZone` and `verdict` come from the client that asked. */

@@ -190,7 +190,65 @@ export function buildWorkoutInput(body, { partial = false } = {}) {
     next.notes = notes || undefined;
   }
 
+  if (body.exercises !== undefined) {
+    next.exercises = readExercises(body.exercises);
+  }
+
+  if (body.calorieSource !== undefined) {
+    if (body.calorieSource === null || body.calorieSource === '') {
+      next.calorieSource = undefined;
+    } else if (CALORIE_SOURCES.has(body.calorieSource)) {
+      next.calorieSource = body.calorieSource;
+    } else {
+      throw new Error('Please provide a valid calorie source');
+    }
+  }
+
   return next;
+}
+
+const CALORIE_SOURCES = new Set(['watch', 'estimate', 'manual']);
+const MAX_EXERCISES = 30;
+const MAX_SETS = 30;
+
+// One number of a set: missing is fine, anything else must be a real, sane number.
+function readSetNumber(value, label, max) {
+  if (value === undefined || value === null || value === '') return undefined;
+  const number = Number(value);
+  if (!Number.isFinite(number) || number < 0 || number > max) {
+    throw new Error(`Please provide a valid ${label}`);
+  }
+  return Math.round(number * 100) / 100;
+}
+
+// The exercises of a session, each with its sets; an empty list clears them.
+export function readExercises(value) {
+  if (!Array.isArray(value) || value.length > MAX_EXERCISES) {
+    throw new Error('Please provide a valid list of exercises');
+  }
+  return value.map((exercise) => {
+    const name = typeof exercise?.name === 'string' ? exercise.name.trim() : '';
+    if (!name || name.length > 80) throw new Error('Each exercise needs a name');
+    const sets = exercise.sets ?? [];
+    if (!Array.isArray(sets) || sets.length > MAX_SETS) {
+      throw new Error(`Please provide a valid list of sets for ${name}`);
+    }
+    const slug = typeof exercise.slug === 'string' && exercise.slug.trim() ? exercise.slug.trim().slice(0, 80) : undefined;
+    return {
+      name,
+      ...(slug && { slug }),
+      sets: sets.map((set) => {
+        const weightKg = readSetNumber(set?.weightKg, 'weight', 1000);
+        const reps = readSetNumber(set?.reps, 'number of reps', 1000);
+        const seconds = readSetNumber(set?.seconds, 'time', 36000);
+        return {
+          ...(weightKg !== undefined && { weightKg }),
+          ...(reps !== undefined && { reps }),
+          ...(seconds !== undefined && { seconds }),
+        };
+      }),
+    };
+  });
 }
 
 // Get all workouts for a user

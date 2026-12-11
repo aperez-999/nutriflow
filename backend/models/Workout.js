@@ -54,6 +54,23 @@ const workoutSchema = new mongoose.Schema({
   notes: {
     type: String
   },
+  // What was done, exercise by exercise: each set's weight and reps, or seconds for a hold.
+  exercises: [{
+    _id: false,
+    name: { type: String, trim: true, maxlength: 80, required: true },
+    slug: { type: String, trim: true, maxlength: 80 },
+    sets: [{
+      _id: false,
+      weightKg: { type: Number, min: 0, max: 1000 },
+      reps: { type: Number, min: 0, max: 1000 },
+      seconds: { type: Number, min: 0, max: 36000 }
+    }]
+  }],
+  // Where caloriesBurned came from: a watch, an estimate from the sets and body weight, or typed.
+  calorieSource: {
+    type: String,
+    enum: ['watch', 'estimate', 'manual']
+  },
   // The id a workout had where it was recorded (a watch, another app), so importing it again
   // finds this one instead of logging it twice.
   externalId: {
